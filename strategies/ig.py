@@ -52,6 +52,110 @@ def check_session() -> None:
         logger.warning("IG session: sessionid is invalid (expired or logged out) - re-authenticate")
 
 
+# Public Instagram web app id, required by the api/v1 endpoints.
+IG_APP_ID = "936619743392459"
+
+
+def _best_image_url(node: dict) -> str | None:
+    """Highest-resolution image URL from an api/v1 media node (candidates[0])."""
+    candidates = (node.get("image_versions2") or {}).get("candidates") or []
+    return candidates[0]["url"] if candidates else None
+
+
+def _best_video_url(node: dict) -> str | None:
+    """Highest-quality video URL from an api/v1 media node (video_versions[0])."""
+    versions = node.get("video_versions") or []
+    return versions[0]["url"] if versions else None
+
+
+def _answer_from_media_info(item: dict, shortcode: str) -> Answer | None:
+    """Build an Answer from an api/v1 media-info item.
+
+    media_type: 1 = image, 2 = video, 8 = carousel. CDN URLs are passed through
+    unchanged - they are signed and must reach the wire byte-for-byte.
+    """
+    media_type = item.get("media_type")
+    if media_type == 8:  # carousel / sidecar
+        result = Answer(result_type=ResultType.items_list)
+        for i, child in enumerate(item.get("carousel_media") or []):
+            if child.get("media_type") == 2:
+                url = _best_video_url(child)
+                if url:
+                    result.links.append(Link(url, file_type=FileType.video, filename=f"{shortcode}_{i}.mp4"))
+            else:
+                url = _best_image_url(child)
+                if url:
+                    result.links.append(Link(url, file_type=FileType.img, filename=f"{shortcode}_{i}.jpg"))
+        return result if result.links else None
+    if media_type == 2:  # video / reel
+        url = _best_video_url(item)
+        if url:
+            return Answer(
+                links=[Link(url, file_type=FileType.video, filename=shortcode + ".mp4")],
+                result_type=ResultType.video_url,
+            )
+        logger.info(f"ig media-info: video {shortcode} has no video_versions")
+        return None
+    if media_type == 1:  # single image
+        url = _best_image_url(item)
+        if url:
+            return Answer(
+                links=[Link(url, file_type=FileType.img, filename=shortcode + ".jpg")],
+                result_type=ResultType.image_url,
+            )
+        return None
+    logger.info(f"ig media-info: unhandled media_type {media_type!r} for {shortcode}")
+    return None
+
+
+def _fetch_media_info(session, media_id: int) -> dict | None:
+    """GET the api/v1 media-info JSON for a media id, or None on a bad response."""
+    resp = session.get(
+        f"https://www.instagram.com/api/v1/media/{media_id}/info/",
+        headers={"User-Agent": USER_AGENT, "X-IG-App-ID": IG_APP_ID, "Accept": "*/*"},
+        timeout=30,
+    )
+    if resp.status_code != 200:
+        logger.error(f"ig media-info: HTTP {resp.status_code} for media {media_id}")
+        return None
+    return resp.json()
+
+
+class IgMediaInfoStrategy(AbstractStrategy):
+    """Fetch post media via Instagram's REST api/v1/media/{id}/info/ endpoint.
+
+    This is the path IG's own web client uses to load a single post. The media id
+    is derived from the shortcode locally, so unlike instaloader's GraphQL path it
+    needs no rotating doc_id (the value instaloader pins keeps getting retired by
+    Instagram). The request is authenticated with the saved session.
+    """
+
+    @staticmethod
+    def _load_post(url: str) -> Answer | None:
+        loader = instaloader.Instaloader(iphone_support=False)
+        try:
+            loader.load_session_from_file(username='stub', filename=SESSION_FILE)
+        except FileNotFoundError:
+            pass
+        try:
+            shortcode = extract_id(url).removeprefix("IG:")
+            media_id = instaloader.Post.shortcode_to_mediaid(shortcode)
+            data = _fetch_media_info(loader.context._session, media_id)
+            if not data:
+                return None
+            items = data.get("items") or []
+            if not items:
+                logger.info(f"ig media-info: no items for {shortcode}")
+                return None
+            return _answer_from_media_info(items[0], shortcode)
+        except Exception as e:
+            logger.error(f"ig media-info failed ({type(e).__name__}: {e}) - falling through to next strategy")
+            return None
+
+    async def run(self, url: str) -> Answer | None:
+        return await asyncio.to_thread(self._load_post, url)
+
+
 class InstaloaderStrategy(AbstractStrategy):
     @staticmethod
     def _load_post(url: str) -> Answer | None:
@@ -93,6 +197,13 @@ class InstaloaderStrategy(AbstractStrategy):
                 logger.info(f"instaloader: unhandled post type '{post.typename}' for {post.shortcode}")
         except instaloader.InstaloaderException as e:
             logger.error(f"InstaloaderException: {e}")
+        except Exception as e:
+            # instaloader pins Instagram GraphQL doc_ids; when Instagram rotates
+            # them the response comes back as {"data": null} and instaloader's
+            # internals raise a raw TypeError/KeyError (not an InstaloaderException)
+            # before its own guard runs. Swallow any such failure so the registry
+            # falls through to the FastDL strategies instead of crashing the request.
+            logger.error(f"instaloader failed ({type(e).__name__}: {e}) - falling through to next strategy")
 
     async def run(self, url: str) -> Answer | None:
         return await asyncio.to_thread(self._load_post, url)

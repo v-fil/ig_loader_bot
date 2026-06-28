@@ -26,6 +26,18 @@ class StubStrategy(AbstractStrategy):
         return self.result
 
 
+class RaisingStrategy(AbstractStrategy):
+    """Raises when run - models a broken upstream (e.g. instaloader internals)."""
+
+    def __init__(self, exc: Exception):
+        self.exc = exc
+        self.calls: list[str] = []
+
+    async def run(self, url: str) -> Answer | None:
+        self.calls.append(url)
+        raise self.exc
+
+
 def video_answer(url: str = "https://cdn.example/video.mp4") -> Answer:
     return Answer(links=[Link(url=url, file_type=FileType.video)], result_type=ResultType.video_url)
 
@@ -87,6 +99,22 @@ async def test_none_result_tries_next_strategy(helpers, message):
     assert first.calls == [URL]
     assert second.calls == [URL]
     helpers.answer_with_url.assert_awaited_once_with("https://cdn.example/2.jpg", message)
+
+
+async def test_raising_strategy_falls_through_to_next(helpers, message, caplog):
+    # A strategy raising (e.g. instaloader's raw TypeError on a rotated doc_id)
+    # must not abort the chain - the next fallback strategy still runs.
+    first = RaisingStrategy(TypeError("'NoneType' object is not subscriptable"))
+    second = StubStrategy(url_answer("https://cdn.example/2.jpg"))
+    registry = make_registry(first, second)
+
+    with caplog.at_level(logging.ERROR):
+        await registry.run(PROVIDER, message, URL)
+
+    assert first.calls == [URL]
+    assert second.calls == [URL]
+    helpers.answer_with_url.assert_awaited_once_with("https://cdn.example/2.jpg", message)
+    assert "RaisingStrategy raised TypeError" in caplog.text
 
 
 async def test_video_upload_success_stops(helpers, message):

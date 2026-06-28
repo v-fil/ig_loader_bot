@@ -125,3 +125,16 @@ async def test_instaloader_exception_returns_none(install_post, caplog):
         assert await InstaloaderStrategy().run(POST_URL) is None
 
     assert "InstaloaderException" in caplog.text
+
+
+async def test_non_instaloader_exception_returns_none(install_post, caplog):
+    # When Instagram rotates the pinned GraphQL doc_id, instaloader's internals
+    # raise a raw TypeError (response is {"data": null}) - not an
+    # InstaloaderException. It must still degrade to None so the registry falls
+    # through to the FastDL strategies instead of crashing the request.
+    install_post(TypeError("'NoneType' object is not subscriptable"))
+
+    with caplog.at_level(logging.ERROR):
+        assert await InstaloaderStrategy().run(POST_URL) is None
+
+    assert "instaloader failed (TypeError" in caplog.text

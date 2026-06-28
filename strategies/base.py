@@ -65,7 +65,13 @@ class Registry:
         result = None
         for strategy in registry_item.strategies:
             logger.info(f"[{_id}] Running with {strategy.__class__.__name__}")
-            result = await strategy.run(url)
+            try:
+                result = await strategy.run(url)
+            except Exception as e:
+                # A strategy raising must not abort the whole chain - the
+                # remaining strategies are fallbacks that exist for exactly this.
+                logger.error(f"[{_id}] {strategy.__class__.__name__} raised {type(e).__name__}: {e}")
+                result = None
             if result:
                 logger.info(f"[{_id}] got result url: {result.links}")
                 if result.result_type == ResultType.video_url:
