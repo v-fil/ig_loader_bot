@@ -14,7 +14,7 @@ in order until one produces a result:
 | Provider | Strategies (in order) |
 | --- | --- |
 | Instagram (`/p/`, `/reel(s)/`, `/share/`) | instaloader (authenticated), fastdown.to (dukpy), fastdown.to (Playwright) |
-| TikTok (full and `vt.`/`vm.` short links) | snaptik.pro |
+| TikTok (full and `vt.`/`vm.` short links) | ssstik.io, snaptik.pro (currently broken, kept as fallback) |
 | X / Twitter | fxtwitter API |
 | Threads | embedded-JSON parser (unrolls the OP chain with text + images) |
 | YouTube Shorts | disabled |

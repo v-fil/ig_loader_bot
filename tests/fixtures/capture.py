@@ -37,6 +37,7 @@ DEFAULT_URLS = {
     "fxtwitter": "https://twitter.com/TheEllenShow/status/440322224407314432",
     # Zach King's broomstick illusion
     "snaptik": "https://www.tiktok.com/@zachking/video/6768504823336815877",
+    "ssstik": "https://www.tiktok.com/@zachking/video/6768504823336815877",
 }
 
 
@@ -125,11 +126,43 @@ async def capture_snaptik(url: str) -> None:
     _save("snaptik_action.json", body)
 
 
+async def capture_ssstik(url: str) -> None:
+    """ssstik.io landing page + /abc?url=dl HTML fragment."""
+    from strategies.tiktok import SSSTIK_BASE, _ssstik_download_link
+
+    async with ClientSession() as session:
+        session.headers.update({"User-Agent": USER_AGENT})
+        async with session.get(f"{SSSTIK_BASE}/en") as resp:
+            assert resp.status == 200, f"ssstik page: HTTP {resp.status}"
+            page = await resp.text()
+        token = re.search(r"s_tt\s*=\s*'([^']+)'", page)
+        assert token, "ssstik: no tt token on page"
+        _save("ssstik_page.html", page)
+
+        async with session.post(
+            f"{SSSTIK_BASE}/abc?url=dl",
+            data={"id": url, "locale": "en", "tt": token.group(1)},
+            headers={
+                "Referer": f"{SSSTIK_BASE}/en",
+                "Origin": SSSTIK_BASE,
+                "HX-Request": "true",
+                "HX-Current-URL": f"{SSSTIK_BASE}/en",
+            },
+        ) as resp:
+            assert resp.status == 200, f"ssstik action: HTTP {resp.status}"
+            body = await resp.text()
+    # An empty body means ssstik rate-limited us; retry rather than save it.
+    assert body.strip(), "ssstik: empty response body (rate-limited) - retry"
+    assert _ssstik_download_link(body), "ssstik: no download link in response"
+    _save("ssstik_action.html", body)
+
+
 CAPTURES = {
     "fastdl": capture_fastdl,
     "threads": capture_threads,
     "fxtwitter": capture_fxtwitter,
     "snaptik": capture_snaptik,
+    "ssstik": capture_ssstik,
 }
 
 

@@ -3,7 +3,7 @@ import logging
 import os
 import tempfile
 
-from aiogram.exceptions import TelegramNetworkError
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.types import BufferedInputFile, Message, URLInputFile, InputMediaVideo, InputMediaPhoto, InputMedia
 from aiogram.utils.formatting import TextLink
 from aiohttp import ClientError, ClientPayloadError, ClientResponse, ClientSession, ClientTimeout
@@ -132,7 +132,7 @@ async def answer_with_url(url: str, message: Message) -> None:
 async def answer_with_photo(url: str, message: Message, filename: str | None = None) -> bool:
     # Download ourselves (byte-for-byte, see upload_video) instead of handing
     # the signed URL to Telegram's fetcher.
-    async with ClientSession() as session:
+    async with ClientSession(headers={'User-Agent': USER_AGENT}) as session:
         async with session.get(URL(url, encoded=True)) as result:
             if result.headers.get('Content-Type', '').startswith('text/plain'):
                 logger.info('Got invalid content type')
@@ -154,7 +154,9 @@ async def answer_with_photo(url: str, message: Message, filename: str | None = N
 async def _remote_size(url: str) -> int | None:
     """Return Content-Length for a URL via a HEAD request, or None if unknown."""
     try:
-        async with ClientSession(timeout=ClientTimeout(total=15)) as session:
+        async with ClientSession(
+            timeout=ClientTimeout(total=15), headers={'User-Agent': USER_AGENT}
+        ) as session:
             async with session.head(URL(url, encoded=True), allow_redirects=True) as resp:
                 length = resp.headers.get('Content-Length')
                 return int(length) if length else None
@@ -174,6 +176,13 @@ async def upload_video(url: str, message: Message) -> bool:
             return True
         except TelegramNetworkError as e:
             logger.error(f"Telegram Network Error: {e}")
+        except TelegramBadRequest as e:
+            # Telegram's fetcher sends its own User-Agent, and some CDNs answer
+            # it with an empty 204 (ssstik's tikcdn.io does) - Telegram then
+            # reports "file must be non-empty". Our own download below sends a
+            # browser UA and gets the real bytes, so fall through instead of
+            # giving up and replying with a bare link.
+            logger.info(f"Telegram could not fetch the URL ({e}), downloading it ourselves")
     else:
         logger.info(f"{size} bytes exceeds Telegram limit, skipping URL upload")
 
@@ -183,7 +192,7 @@ async def upload_video(url: str, message: Message) -> bool:
     # re-quoting decodes escapes like %21/%2C, which breaks the signature and
     # the CDN answers "URL signature mismatch". encoded=True sends the URL
     # byte-for-byte as received.
-    async with ClientSession() as session:
+    async with ClientSession(headers={'User-Agent': USER_AGENT}) as session:
         async with session.get(URL(url, encoded=True)) as result:
             if result.headers.get('Content-Type', '').startswith('text/plain'):
                 logger.info('Got invalid content type')
@@ -259,7 +268,7 @@ async def answer_with_text(answer: Answer, message: Message) -> None:
 async def answer_with_album(answer: Answer, message: Message) -> None:
     coroutines = []
 
-    async with ClientSession() as session:
+    async with ClientSession(headers={'User-Agent': USER_AGENT}) as session:
         for item in answer.links:
             coroutines.append(download_file(item.url, item.filetype, item.filename, session))
         resp = await asyncio.gather(*coroutines)

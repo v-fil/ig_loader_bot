@@ -9,7 +9,7 @@ import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
-from aiogram.exceptions import TelegramNetworkError
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.types import BufferedInputFile, InputMediaPhoto, URLInputFile
 from aiohttp import ClientError, ClientSession, web
 from aiohttp.test_utils import TestServer
@@ -102,6 +102,27 @@ async def test_network_error_on_url_path_falls_back_to_download(mock_http, messa
     mock_http.head(VIDEO_URL, headers={"Content-Length": "1000"})
     mock_http.get(VIDEO_URL, body=b"VIDEODATA", content_type="video/mp4")
     message.answer_video.side_effect = [TelegramNetworkError(method=None, message="boom"), None]
+
+    assert await upload_video(VIDEO_URL, message) is True
+
+    assert message.answer_video.await_count == 2
+    first, second = message.answer_video.await_args_list
+    assert isinstance(first.args[0], URLInputFile)
+    assert isinstance(second.args[0], BufferedInputFile)
+    assert second.args[0].data == b"VIDEODATA"
+
+
+async def test_bad_request_on_url_path_falls_back_to_download(mock_http, message):
+    """Telegram's own fetcher gets an empty 204 from some CDNs (ssstik's
+    tikcdn.io filters by User-Agent) and reports "file must be non-empty".
+    That must fall back to downloading, not surface as a bare link.
+    """
+    mock_http.head(VIDEO_URL, headers={"Content-Length": "1000"})
+    mock_http.get(VIDEO_URL, body=b"VIDEODATA", content_type="video/mp4")
+    message.answer_video.side_effect = [
+        TelegramBadRequest(method=None, message="Bad Request: file must be non-empty"),
+        None,
+    ]
 
     assert await upload_video(VIDEO_URL, message) is True
 
@@ -275,3 +296,56 @@ async def test_answer_with_photo_downloads_url_byte_for_byte(raw_server, message
     assert await answer_with_photo(signed_url(server), message) is True
 
     assert seen == [("GET", SIGNED_PATH)]
+
+
+# --- every outbound fetch must carry the browser User-Agent ---
+
+# ssstik's tikcdn.io answers aiohttp's default UA with an empty 204, so a
+# download without USER_AGENT silently yields zero bytes.
+
+
+@pytest.fixture
+async def ua_server():
+    seen: list[tuple[str, str | None]] = []
+
+    async def handler(request: web.Request) -> web.Response:
+        seen.append((request.method, request.headers.get("User-Agent")))
+        return web.Response(body=b"0123456789", content_type="video/mp4")
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", handler)
+    server = TestServer(app)
+    await server.start_server()
+    yield server, seen
+    await server.close()
+
+
+async def test_upload_video_download_sends_browser_user_agent(ua_server, message):
+    server, seen = ua_server
+    message.answer_video.side_effect = [TelegramNetworkError(method=None, message="boom"), None]
+
+    assert await upload_video(f"http://{server.host}:{server.port}/v.mp4", message) is True
+
+    assert seen, "server saw no requests"
+    assert all(ua == utils.USER_AGENT for _, ua in seen), seen
+
+
+async def test_answer_with_photo_sends_browser_user_agent(ua_server, message):
+    server, seen = ua_server
+
+    assert await answer_with_photo(f"http://{server.host}:{server.port}/p.jpg", message) is True
+
+    assert seen == [("GET", utils.USER_AGENT)]
+
+
+async def test_album_download_sends_browser_user_agent(ua_server, message):
+    server, seen = ua_server
+    url = f"http://{server.host}:{server.port}/a.jpg"
+    answer = utils.Answer(
+        [utils.Link(url, FileType.img, "0.jpg"), utils.Link(url, FileType.img, "1.jpg")],
+    )
+
+    await utils.answer_with_album(answer, message)
+
+    assert len(seen) == 2
+    assert all(ua == utils.USER_AGENT for _, ua in seen), seen

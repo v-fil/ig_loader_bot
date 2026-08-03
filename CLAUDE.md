@@ -40,8 +40,26 @@ restarts it after deploys — do not restart it yourself unless asked.
   normalizes URLs and CANNOT catch regressions here — the regression tests in
   `tests/test_upload_video.py` use a real localhost server instead.
 - **TikTok short links:** the shortener 302s server-side clients (any
-  User-Agent) to a degraded `tiktok.com/@/video/<id>` URL that snaptik
-  rejects. `tiktok.preprocess_url` must keep the short form in that case.
+  User-Agent) to a degraded `tiktok.com/@/video/<id>` URL that the downloaders
+  reject. `tiktok.preprocess_url` must keep the short form in that case
+  (ssstik accepts the short form fine).
+- **ssstik's `tikcdn.io` links filter on User-Agent**: with aiohttp's default
+  UA they return an empty `204`, with a browser UA the real bytes. Telegram's
+  own fetcher hits this too and reports "file must be non-empty", so
+  `upload_video` catches `TelegramBadRequest` and falls back to downloading;
+  every download session in `utils.py` must send `USER_AGENT`. `HEAD` also
+  answers 204 with no `Content-Length`, so `_remote_size` returns `None` for
+  these and the URL-upload attempt always happens (and always fails) first.
+- **ssstik signals rate-limiting with an empty 200 body**, not a status code,
+  and it throttles aggressively per IP — back-to-back requests routinely come
+  back blank. `SsstikSessionStrategy` retries 3× with a 2 s gap for this;
+  don't "simplify" that away. Each attempt needs a fresh session, since the
+  result is tied to the session that fetched the `s_tt` token.
+- **snaptik.pro has been dead since ~2026-08-03**: `/action` answers every URL
+  with "There was a problem with the URL you submitted", including the
+  known-good fixture URL. Not a URL-format or header issue (token, cookies and
+  client JS all still line up). It stays in the registry as a fallback behind
+  ssstik; its live test is `xfail`.
 - **IG `/reels/` vs `/reel/`:** both forms must route and extract
   (`FilterUrlRegex.instagram`, `ig.extract_id`).
 - **The fastdl fixture self-expires:** its JS payload only emits output while

@@ -28,7 +28,14 @@ registry = Registry(
             extract_id=x.extract_id,
         ),
         Provider.tiktok: RegistryItem(
-            strategies=[tiktok.SnaptikSessionStrategy()],
+            strategies=[
+                tiktok.SsstikSessionStrategy(),
+                # snaptik.pro rejects every URL with "There was a problem with
+                # the URL you submitted" as of 2026-08-03 (the known-good
+                # fixture URL included), so it is only a fallback now - kept in
+                # case they come back.
+                tiktok.SnaptikSessionStrategy(),
+            ],
             extract_id=tiktok.extract_id,
             preprocess_url=tiktok.preprocess_url,
         ),

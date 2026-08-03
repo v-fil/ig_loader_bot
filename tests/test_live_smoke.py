@@ -36,6 +36,7 @@ IG_REEL = "https://www.instagram.com/reels/DPsO-jwjMJm/"
 X_POST = "https://twitter.com/TheEllenShow/status/440322224407314432"
 THREADS_POST = "https://www.threads.com/@zuck/post/DPCXhCwkqEe"
 TIKTOK_SHORT = "https://vt.tiktok.com/ZSffquwF2/"
+TIKTOK_FULL = "https://www.tiktok.com/@zachking/video/6768504823336815877"  # also in capture.py
 
 requires_ig_session = pytest.mark.skipif(
     not path.exists(ig.SESSION_FILE),
@@ -172,18 +173,42 @@ async def test_threads_post():
 # --- TikTok ---
 
 
-async def test_tiktok_short_link_snaptik():
+async def test_tiktok_short_link_ssstik():
     assert get_provider_by_url(TIKTOK_SHORT) == "tiktok"
     resolved = await tiktok.preprocess_url(TIKTOK_SHORT)
     # TikTok's shortener serves server-side clients a degraded fallback
-    # Location with an empty username, which snaptik rejects — preprocess_url
-    # must never pass that form along (regression, 2026-06-12)
+    # Location with an empty username, which the downloaders reject —
+    # preprocess_url must never pass that form along (regression, 2026-06-12)
     assert "tiktok.com/@/" not in resolved
 
     async with asyncio.timeout(STRATEGY_TIMEOUT):
-        answer = await tiktok.SnaptikSessionStrategy().run(resolved)
+        answer = await tiktok.SsstikSessionStrategy().run(resolved)
 
     assert answer is not None
     assert answer.result_type == ResultType.video_url
     assert len(answer.links) == 1
+    await assert_links_fetchable(answer)
+
+
+async def test_tiktok_full_link_ssstik():
+    assert get_provider_by_url(TIKTOK_FULL) == "tiktok"
+
+    async with asyncio.timeout(STRATEGY_TIMEOUT):
+        answer = await tiktok.SsstikSessionStrategy().run(TIKTOK_FULL)
+
+    assert answer is not None
+    assert answer.result_type == ResultType.video_url
+    await assert_links_fetchable(answer)
+
+
+@pytest.mark.xfail(
+    reason="snaptik.pro rejects every URL as of 2026-08-03; kept as a fallback "
+           "in the registry in case it recovers",
+    strict=False,
+)
+async def test_tiktok_snaptik_fallback():
+    async with asyncio.timeout(STRATEGY_TIMEOUT):
+        answer = await tiktok.SnaptikSessionStrategy().run(TIKTOK_FULL)
+
+    assert answer is not None
     await assert_links_fetchable(answer)
