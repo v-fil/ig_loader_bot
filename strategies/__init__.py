@@ -47,9 +47,9 @@ registry = Registry(
             preprocess_url=threads.preprocess_url,
         ),
         Provider.youtube: RegistryItem(
-            # disable YouTube for now
-            # strategies=[yt.PytubeYtStrategy()],
-            strategies=[],
+            # pytubefix needs an OAuth token flow that keeps breaking; kept
+            # around but disabled.
+            strategies=[yt.YtShortsDlStrategy()],
             extract_id=yt.extract_id,
         ),
     }

@@ -13,11 +13,11 @@ in order until one produces a result:
 
 | Provider | Strategies (in order) |
 | --- | --- |
-| Instagram (`/p/`, `/reel(s)/`, `/share/`) | instaloader (authenticated), fastdown.to (dukpy), fastdown.to (Playwright) |
+| Instagram (`/p/`, `/reel(s)/`, `/share/`) | fastdown.to (dukpy), fastdown.to (Playwright), IG api/v1 media-info (authenticated; instaloader disabled) |
 | TikTok (full and `vt.`/`vm.` short links) | ssstik.io, snaptik.pro (currently broken, kept as fallback) |
 | X / Twitter | fxtwitter API |
 | Threads | embedded-JSON parser (unrolls the OP chain with text + images) |
-| YouTube Shorts | disabled |
+| YouTube Shorts | yt-shorts-dl.com (aood.download backend) |
 
 Delivery (`strategies/utils.py`): videos are uploaded by URL when they fit
 Telegram's 50 MB bot limit, otherwise downloaded and, if needed, transcoded

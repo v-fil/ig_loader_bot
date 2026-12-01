@@ -30,7 +30,12 @@ restarts it after deploys — do not restart it yourself unless asked.
   to the next strategy.
 - `strategies/utils.py` — upload pipeline: HEAD size check → Telegram URL
   upload → download fallback → ffmpeg transcode when over the 50 MB bot limit.
-- `strategies/yt.py` is disabled in the registry (empty strategy list).
+- `strategies/yt.py`: `YtShortsDlStrategy` (yt-shorts-dl.com → aood.download
+  JSON API: auth → init → convert → poll progress). It scrapes the base64-
+  reversed `api_key` off the homepage each run since it may rotate; errors come
+  back as `error > 0` in 200 bodies (sometimes as the string "0" — compare
+  numerically, see `_failed`); the download URL answers `HEAD` with 405.
+  `PytubeYtStrategy` is kept but not registered.
 
 ## Critical gotchas
 
