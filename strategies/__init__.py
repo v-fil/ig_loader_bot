@@ -10,15 +10,17 @@ registry = Registry(
     items={
         Provider.instagram: RegistryItem(
             strategies=[
+                # ig.InstaloaderStrategy(),  # not working right now (broken doc_id) - see note below
+                ig.FastDLSessionStrategy(),
+                ig.FastDLPlaywrightStrategy(),
                 # Temporary stand-in: IG's api/v1 media-info endpoint. We use it
-                # because InstaloaderStrategy is disabled below - instaloader's
+                # because InstaloaderStrategy is disabled above - instaloader's
                 # pinned GraphQL doc_id is currently rejected by Instagram (the
                 # response comes back as {"data": null}). When instaloader ships a
                 # working doc_id, re-enable InstaloaderStrategy and drop this one.
+                # Last because it depends on tmp/ig.session staying valid; an
+                # expired session makes it 401 on every link.
                 ig.IgMediaInfoStrategy(),
-                # ig.InstaloaderStrategy(),  # not working right now (broken doc_id) - see note above
-                ig.FastDLSessionStrategy(),
-                ig.FastDLPlaywrightStrategy(),
             ],
             extract_id=ig.extract_id,
             preprocess_url=ig.preprocess_url,
