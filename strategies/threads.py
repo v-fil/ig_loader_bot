@@ -207,3 +207,13 @@ def extract_id(text: str) -> str:
     if not m:
         raise ValueError(f"Could not extract Threads ID from: {text}")
     return f"Threads:{m.group('code1') or m.group('code2')}"
+
+
+async def preprocess_url(url: str) -> str:
+    # /share/<code> links carry no username or post code - resolve the
+    # redirect to the canonical /@user/post/<code> form first.
+    if '/share/' in url:
+        async with ClientSession(headers=BROWSER_HEADERS) as session:
+            async with session.get(url, allow_redirects=True, timeout=30) as result:
+                return str(result.url)
+    return url

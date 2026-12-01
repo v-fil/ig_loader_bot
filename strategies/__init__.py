@@ -44,6 +44,7 @@ registry = Registry(
         Provider.threads: RegistryItem(
             strategies=[threads.ThreadsStrategy()],
             extract_id=threads.extract_id,
+            preprocess_url=threads.preprocess_url,
         ),
         Provider.youtube: RegistryItem(
             # disable YouTube for now
