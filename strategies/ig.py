@@ -41,7 +41,7 @@ def check_session() -> None:
         return
 
     try:
-        username = loader.test_login()
+        username = whoami(loader.context._session)
     except Exception as e:  # network/parse errors shouldn't block startup
         logger.error(f"IG session: could not validate sessionid ({e}) - continuing")
         return
@@ -49,11 +49,43 @@ def check_session() -> None:
     if username:
         logger.info(f"IG session: authenticated as @{username}")
     else:
-        logger.warning("IG session: sessionid is invalid (expired or logged out) - re-authenticate")
+        logger.warning(
+            "IG session: sessionid is invalid (expired or logged out) - refresh it with "
+            "`python tools/ig_session.py import`"
+        )
 
 
 # Public Instagram web app id, required by the api/v1 endpoints.
 IG_APP_ID = "936619743392459"
+
+
+def whoami(session) -> str | None:
+    """Username behind this requests session's cookies, or None if not logged in.
+
+    Reads the logged-in marker off the web homepage, which is the one probe that
+    still discriminates all three states with a plain browser User-Agent:
+
+      authenticated -> 200 whose payload carries the viewer's "username"
+      anonymous     -> 200 with no username in the payload
+      expired       -> 302 to /accounts/login/ (and a redirect *loop* if followed,
+                       hence allow_redirects=False)
+
+    The alternatives all lie. instaloader's test_login() rides a pinned GraphQL
+    doc_id that Instagram has retired, so it 401s on good sessions;
+    api/v1/accounts/current_user/ is a mobile-app endpoint that answers a web
+    session {"message": "useragent mismatch"}; and the web_form_data endpoint is
+    simply gone (404, with a not-logged-in shell served to authed sessions too).
+    """
+    resp = session.get(
+        "https://www.instagram.com/",
+        headers={"User-Agent": USER_AGENT, "X-IG-App-ID": IG_APP_ID, "Accept": "*/*"},
+        timeout=30,
+        allow_redirects=False,
+    )
+    if resp.status_code != 200:
+        return None
+    match = re.search(r'"username":"([^"]{1,40})"', resp.text)
+    return match.group(1) if match else None
 
 
 def _best_image_url(node: dict) -> str | None:

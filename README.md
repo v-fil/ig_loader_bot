@@ -40,14 +40,40 @@ python -m venv .venv
 
 - `BOT_TOKEN` (required) — Telegram bot token.
 - `tmp/ig.session` — instaloader session file; without it Instagram requests
-  are anonymous and get rate-limited hard. Create it with
-  `instaloader --login <user>` and copy the resulting session file.
+  are anonymous and get rate-limited hard. Manage it with
+  `tools/ig_session.py` (see "Refreshing the Instagram session" below).
 - `DEBUG=1` — skips New Relic/Sentry init and runs Playwright headed.
 - `SENTRY_DSN`, `newrelic.ini` — optional, production telemetry
   (samples: `newrelic.ini.sample`, `ig_loader.sh.sample`).
 
 Run with `python main.py` (see `ig_loader.sh.sample` for a launcher; in
 production the bot runs as a systemd service).
+
+### Refreshing the Instagram session
+
+The `sessionid` expires every few months; when it does, IG downloads start
+failing and the startup log says so. `tools/ig_session.py` handles it:
+
+```bash
+.venv/bin/python tools/ig_session.py check     # is the saved session still alive?
+.venv/bin/python tools/ig_session.py import    # paste cookies from a logged-in browser
+.venv/bin/python tools/ig_session.py browser   # log in via Playwright (see caveat)
+.venv/bin/python tools/ig_session.py login     # instaloader username/password
+```
+
+`import` is the path that works. In a browser logged into the bot's account,
+open DevTools → Application → Cookies → `https://www.instagram.com` and copy
+`sessionid`, `ds_user_id` and `csrftoken`:
+
+```bash
+.venv/bin/python tools/ig_session.py import --cookie 'sessionid=...; ds_user_id=...; csrftoken=...'
+```
+
+The whole `cookie:` request header from the Network tab works too. Cookies are
+validated against Instagram before anything is written, and the previous file is
+kept as `tmp/ig.session.bak`. Don't log that browser session out afterwards —
+Instagram invalidates the `sessionid` on logout, taking the bot's session with
+it. Restart `ig_loader.service` after refreshing.
 
 ## Tests
 

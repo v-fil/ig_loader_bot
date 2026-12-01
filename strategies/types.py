@@ -22,7 +22,7 @@ class FilterUrlRegex(Enum):
     tiktok = r"https://\S*\.tiktok\.com/\S*"
     twitter = r"https://(?:x|twitter)\.com/\S*"
     youtube = r"https://[w.]*youtube\.com/shorts/\S*"
-    threads = r"https://(?:www\.)?threads\.(?:net|com)/(?:t/[\w-]+|@[\w.\-]+/post/[\w-]+)\S*"
+    threads = r"https://(?:www\.)?threads\.(?:net|com)/(?:t/[\w-]+|share/[\w-]+|@[\w.\-]+/post/[\w-]+)\S*"
 
 
 class FileType(Enum):

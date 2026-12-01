@@ -1,15 +1,10 @@
 """Phase 1: filters.url_regex and UrlFilter."""
-import re
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from filters import UrlFilter, url_regex
-
-
-def find_urls(text: str) -> list[str]:
-    # findall returns one tuple per match; group 1 is the full URL
-    return [m[0] for m in re.findall(url_regex, text)]
+from filters import UrlFilter, find_urls
 
 
 def test_no_urls():
@@ -47,3 +42,34 @@ async def test_url_filter_no_url():
 async def test_url_filter_text_is_none():
     # e.g. photo/sticker messages have text=None
     assert await UrlFilter()(SimpleNamespace(text=None)) is False
+
+
+def test_url_in_parens_is_kept_whole():
+    # A URL whose own parens are balanced keeps them; the closing paren of an
+    # enclosing "(see: ...)" is still left out (covered by test_url_in_parens).
+    assert find_urls("see https://en.wikipedia.org/wiki/Foo_(bar) end") == [
+        "https://en.wikipedia.org/wiki/Foo_(bar)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://" + "." * 60,
+        "www." + ".,;:!?" * 60,
+        "example.com/" + "'\"" * 60,
+        "https://example.com/" + "(" * 60,
+    ],
+)
+def test_pathological_input_is_linear(text):
+    """Regression: url_regex used to backtrack exponentially and wedge the bot.
+
+    A prefix the regex matches followed by a run of characters it can never
+    finish on (trailing punctuation, unbalanced parens) used to cost ~4x per
+    extra character - a ~40 char run never returned, pinning the event loop at
+    100% CPU so no update was handled at all. UrlFilter runs this on every
+    message, so anyone could stop the bot with one of these.
+    """
+    start = time.monotonic()
+    find_urls(text)
+    assert time.monotonic() - start < 1.0

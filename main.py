@@ -11,7 +11,7 @@ from aiogram.filters.command import Command
 import newrelic.agent
 import sentry_sdk
 
-from filters import UrlFilter, url_regex
+from filters import UrlFilter, find_urls
 from strategies import Provider, get_provider_by_url, registry
 from strategies.ig import check_session
 
@@ -28,14 +28,13 @@ dp = Dispatcher()
 @dp.message(UrlFilter())
 @newrelic.agent.background_task()
 async def handler(message: Message) -> None:
-    urls = re.findall(url_regex, message.text)
+    urls = find_urls(message.text)
 
     if message.reply_to_message:
         message = message.reply_to_message
 
     coroutines = []
-    for _url in urls:
-        url = _url[0]
+    for url in urls:
         if provider_name := get_provider_by_url(url):
             coroutines.append(
                 registry.run(
@@ -57,6 +56,15 @@ async def handler(message: Message) -> None:
 @dp.message(Command('ping'))
 async def ping(message: Message) -> None:
     await message.answer('pong', reply_to_message_id=message.message_id)
+
+
+NAGGING_TEXT = '@ig_reveal_bot робити щось будеш?'
+NAGGING_REPLY = 'Та роблю, роблю, чекай'
+
+
+@dp.message(lambda message: (message.text or '').strip().casefold() == NAGGING_TEXT.casefold())
+async def nagging(message: Message) -> None:
+    await message.answer(NAGGING_REPLY, reply_to_message_id=message.message_id)
 
 
 async def main() -> None:

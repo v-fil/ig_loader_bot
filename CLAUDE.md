@@ -73,7 +73,22 @@ restarts it after deploys — do not restart it yourself unless asked.
 - **Threads sometimes serves a JS-only shell** on the first request; the live
   test retries once.
 - `tmp/ig.session` is the instaloader session (gitignored, never commit).
-  Without it IG runs anonymously and gets rate-limited (429/500).
+  Without it IG runs anonymously and gets rate-limited (429/500). Refresh it
+  with `tools/ig_session.py import` (browser cookies); README has the steps.
+- **Every obvious "am I logged in?" probe is broken except the homepage.**
+  `ig.whoami` reads the viewer's `"username"` off `https://www.instagram.com/`
+  because: instaloader's `test_login()` rides a pinned GraphQL doc_id Instagram
+  retired (401s on good sessions), `api/v1/accounts/current_user/` is a
+  mobile-app endpoint that answers a web session `{"message": "useragent
+  mismatch"}`, and `api/v1/web/accounts/edit/web_form_data/` is gone (404 with a
+  `not-logged-in` shell, even when authenticated). All probes need
+  `allow_redirects=False` — an expired sessionid puts `/` into an endless
+  redirect loop with `/accounts/login/` instead of answering.
+- **Scripted username/password login doesn't work** for this account: plain
+  instaloader `login` returns without raising but yields cookies that are not
+  logged in, and the Playwright `browser` flow times out waiting for
+  `input[name='username']` (Instagram serves headless Chromium a different
+  page). Both are kept in `tools/ig_session.py`; `import` is the working path.
 
 ## Test conventions
 
