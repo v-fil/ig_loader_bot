@@ -124,3 +124,27 @@ async def test_payload_without_download_links_returns_none(mock_http):
     mock_http.post(AJAX, payload=js_payload("<p>nothing to download here</p>"))
 
     assert await FastDLSessionStrategy().run(POST_URL) is None
+
+
+async def test_plain_html_payload_skips_js_eval(mock_http):
+    # Since 2026-12-02 fastdown sometimes answers with the result HTML itself
+    # ("v": "v1") instead of a JS payload; feeding that to dukpy raised
+    # "SyntaxError: unexpected token in expression: '<'".
+    mock_http.get(LANDING, status=200)
+    mock_http.post(AJAX, payload={"status": "ok", "p": "instagram", "v": "v1", "data": (
+        '\n<ul class="download-box">'
+        '<li><span class="icon icon-dlimage"></span>'
+        '<select><option value="https://dl.snapcdn.app/get?token=img1">1080</option>'
+        '<option value="https://dl.snapcdn.app/get?token=img1-small">640</option></select></li>'
+        '<li><span class="icon icon-dlimage"></span>'
+        '<select><option value="https://dl.snapcdn.app/get?token=img2">1080</option></select></li>'
+        '</ul>'
+    )})
+
+    answer = await FastDLSessionStrategy().run(POST_URL)
+
+    assert answer.result_type == ResultType.items_list
+    assert [(link.url, link.filetype) for link in answer.links] == [
+        ("https://dl.snapcdn.app/get?token=img1", FileType.img),
+        ("https://dl.snapcdn.app/get?token=img2", FileType.img),
+    ]

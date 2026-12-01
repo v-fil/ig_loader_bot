@@ -1,5 +1,5 @@
 aiogram
-aiohttp
+aiohttp<3.14  # aioresponses 0.7.9 breaks on 3.14 (ClientResponse needs stream_writer)
 instaloader
 dukpy
 newrelic

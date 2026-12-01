@@ -300,7 +300,8 @@ async def answer_with_album(answer: Answer, message: Message) -> None:
             await message.answer_photo(item.media, caption=caption, reply_to_message_id=message.message_id)
     else:
         if caption:
-            media_items[0].caption = caption
+            # aiogram's InputMedia models are frozen; copy instead of assigning
+            media_items[0] = media_items[0].model_copy(update={'caption': caption})
         # Telegram limits media groups to 10 items, split into chunks
         chunk_size = 10
         for i in range(0, len(media_items), chunk_size):

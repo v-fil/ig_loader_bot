@@ -259,38 +259,13 @@ class FastDLSessionStrategy(AbstractStrategy):
                 return None
 
             code = data['data']
-            preamble = (
-                'var location = {hostname: "fastdown.to", href: "https://fastdown.to/en"};'
-                'var __captured = {};'
-                'function FakeEl() { this.innerHTML = ""; this.style = {}; this.children = []; this.appendChild = function(){}; this.setAttribute = function(){}; }'
-                'var document = {location: location,'
-                '  getElementById: function(id) { if(!__captured[id]) __captured[id] = new FakeEl(); return __captured[id]; },'
-                '  querySelector: function() { return new FakeEl(); },'
-                '  createElement: function() { return new FakeEl(); }'
-                '};'
-                'var window = {location: location, document: document};'
-            )
-            epilogue = 'var __vals = []; for(var k in __captured) __vals.push(__captured[k].innerHTML); __vals.join("|||");'
-            # NOTE: this executes JS returned by fastdown.to. Duktape has no fs/network
-            # bindings and document/window are stubbed above, so a malicious response
-            # is contained by the interpreter sandbox.
-            decoded = await asyncio.to_thread(dukpy.evaljs, f'{preamble} (function() {{ {code} }})(); {epilogue}')
-            result = str(decoded).replace('\\', '')
-            # Images/carousels: URLs in <option value="URL"> inside <li> items
-            # Videos: URL in <a href="URL" title="Download Video"> (not inside <li>)
-            links = []
-            for item in re.split(r'<li>', result):
-                dl_url = re.search(r'<option value="(https://dl\.snapcdn\.app/[^"]*)"', item)
-                if dl_url:
-                    ft = FileType.video if 'icon-dlvideo' in item else FileType.img
-                    links.append(Link(dl_url.group(1), file_type=ft))
-
-            if not links:
-                dl_url = re.search(r'href="(https://dl\.snapcdn\.app/[^"]*)"[^>]*title="Download Video"', result)
-                if not dl_url:
-                    dl_url = re.search(r'title="Download Video"[^>]*href="(https://dl\.snapcdn\.app/[^"]*)"', result)
-                if dl_url:
-                    links.append(Link(dl_url.group(1), file_type=FileType.video))
+            # fastdown answers in two formats: an obfuscated JS payload that
+            # writes the result HTML into the page, or (seen 2026-12-02, with
+            # "v": "v1") the result HTML itself. Only the former needs dukpy.
+            if code.lstrip().startswith('<'):
+                links = self._parse_links(code)
+            else:
+                links = self._parse_links(await self._eval_payload(code))
 
             if not links:
                 logger.error('fastdl: no download links found in result')
@@ -300,6 +275,45 @@ class FastDLSessionStrategy(AbstractStrategy):
                 rt = ResultType.video_url if links[0].filetype == FileType.video else ResultType.image_url
                 return Answer(links, result_type=rt)
             return Answer(links, result_type=ResultType.items_list)
+
+    @staticmethod
+    async def _eval_payload(code: str) -> str:
+        preamble = (
+            'var location = {hostname: "fastdown.to", href: "https://fastdown.to/en"};'
+            'var __captured = {};'
+            'function FakeEl() { this.innerHTML = ""; this.style = {}; this.children = []; this.appendChild = function(){}; this.setAttribute = function(){}; }'
+            'var document = {location: location,'
+            '  getElementById: function(id) { if(!__captured[id]) __captured[id] = new FakeEl(); return __captured[id]; },'
+            '  querySelector: function() { return new FakeEl(); },'
+            '  createElement: function() { return new FakeEl(); }'
+            '};'
+            'var window = {location: location, document: document};'
+        )
+        epilogue = 'var __vals = []; for(var k in __captured) __vals.push(__captured[k].innerHTML); __vals.join("|||");'
+        # NOTE: this executes JS returned by fastdown.to. Duktape has no fs/network
+        # bindings and document/window are stubbed above, so a malicious response
+        # is contained by the interpreter sandbox.
+        decoded = await asyncio.to_thread(dukpy.evaljs, f'{preamble} (function() {{ {code} }})(); {epilogue}')
+        return str(decoded).replace('\\', '')
+
+    @staticmethod
+    def _parse_links(result: str) -> list[Link]:
+        # Images/carousels: URLs in <option value="URL"> inside <li> items
+        # Videos: URL in <a href="URL" title="Download Video"> (not inside <li>)
+        links = []
+        for item in re.split(r'<li>', result):
+            dl_url = re.search(r'<option value="(https://dl\.snapcdn\.app/[^"]*)"', item)
+            if dl_url:
+                ft = FileType.video if 'icon-dlvideo' in item else FileType.img
+                links.append(Link(dl_url.group(1), file_type=ft))
+
+        if not links:
+            dl_url = re.search(r'href="(https://dl\.snapcdn\.app/[^"]*)"[^>]*title="Download Video"', result)
+            if not dl_url:
+                dl_url = re.search(r'title="Download Video"[^>]*href="(https://dl\.snapcdn\.app/[^"]*)"', result)
+            if dl_url:
+                links.append(Link(dl_url.group(1), file_type=FileType.video))
+        return links
 
 
 class FastDLPlaywrightStrategy(AbstractStrategy):
@@ -329,14 +343,26 @@ class FastDLPlaywrightStrategy(AbstractStrategy):
                     await page.wait_for_selector(
                         "#search-result > ul > li > div > div:nth-child(3) > a"
                     )
-                    result_button = await page.query_selector(
+                    # one <li> per carousel item, each with its own download button
+                    result_buttons = await page.query_selector_all(
                         "#search-result > ul > li > div > div:nth-child(3) > a"
                     )
-                    _url = await result_button.get_attribute("href")
-                    title = (await result_button.get_attribute("title")) or ""
-                    if "video" in title.lower():
-                        return Answer([Link(_url, file_type=FileType.video)])
-                    return Answer([Link(_url, file_type=FileType.img)], result_type=ResultType.image_url)
+                    links = []
+                    for button in result_buttons:
+                        _url = await button.get_attribute("href")
+                        if not _url:
+                            continue
+                        title = (await button.get_attribute("title")) or ""
+                        ft = FileType.video if "video" in title.lower() else FileType.img
+                        links.append(Link(_url, file_type=ft))
+                    if not links:
+                        logger.info(f"{self.__class__.__name__} found no download links")
+                        return
+                    if len(links) > 1:
+                        return Answer(links, result_type=ResultType.items_list)
+                    if links[0].filetype == FileType.video:
+                        return Answer(links)
+                    return Answer(links, result_type=ResultType.image_url)
                 except PWTimeoutError:
                     await page.screenshot(path=path.join(tempfile.gettempdir(), "result_not_found.png"))
                     logger.info(
