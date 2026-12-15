@@ -1,4 +1,4 @@
-from . import ig, threads, tiktok, x, yt
+from . import fb, ig, threads, tiktok, x, yt
 from .base import Provider, Registry, RegistryItem, get_provider_by_url
 
 __all__ = [
@@ -53,6 +53,11 @@ registry = Registry(
             # around but disabled.
             strategies=[yt.YtShortsDlStrategy()],
             extract_id=yt.extract_id,
+        ),
+        Provider.facebook: RegistryItem(
+            strategies=[fb.YtDlpStrategy()],
+            extract_id=fb.extract_id,
+            preprocess_url=fb.preprocess_url,
         ),
     }
 )

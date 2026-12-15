@@ -6,3 +6,4 @@ newrelic
 playwright
 pytubefix
 sentry-sdk
+yt-dlp

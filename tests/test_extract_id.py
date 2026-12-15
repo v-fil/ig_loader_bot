@@ -1,7 +1,7 @@
 """Phase 1: extract_id for every provider (pure functions, no network)."""
 import pytest
 
-from strategies import ig, threads, tiktok, x, yt
+from strategies import fb, ig, threads, tiktok, x, yt
 
 
 @pytest.mark.parametrize(
@@ -84,9 +84,24 @@ def test_threads(url, expected):
 
 
 @pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("https://www.facebook.com/reel/123?s=x", "FB:123"),
+        ("https://www.facebook.com/watch/?ref=x&v=123", "FB:123"),
+        ("https://www.facebook.com/page/videos/a-title/123/", "FB:123"),
+        ("https://www.facebook.com/share/r/AbC123/", "FB:AbC123"),
+        ("https://www.facebook.com/share/AbC123/", "FB:AbC123"),
+        ("https://fb.watch/AbC-123/", "FB:AbC-123"),
+    ],
+)
+def test_fb(url, expected):
+    assert fb.extract_id(url) == expected
+
+
+@pytest.mark.parametrize(
     "extract_id",
-    [ig.extract_id, tiktok.extract_id, x.extract_id, yt.extract_id, threads.extract_id],
-    ids=["ig", "tiktok", "x", "yt", "threads"],
+    [fb.extract_id, ig.extract_id, tiktok.extract_id, x.extract_id, yt.extract_id, threads.extract_id],
+    ids=["fb", "ig", "tiktok", "x", "yt", "threads"],
 )
 @pytest.mark.parametrize("text", ["", "no url here", "https://example.com/p/123"])
 def test_invalid_input_raises(extract_id, text):

@@ -1,8 +1,9 @@
-"""Phase 3: preprocess_url for ig (share-link resolution) and tiktok (short-link redirect)."""
+"""Phase 3: preprocess_url for ig/fb (share-link resolution) and tiktok (short-link redirect)."""
 import pytest
+from aiohttp import ClientConnectionError
 from aioresponses import aioresponses
 
-from strategies import ig, tiktok
+from strategies import fb, ig, tiktok
 
 
 @pytest.fixture
@@ -56,3 +57,35 @@ async def test_tiktok_full_url_untouched(mock_http):
     # no mock registered: must return without any HTTP request
     url = "https://www.tiktok.com/@user/video/123"
     assert await tiktok.preprocess_url(url) == url
+
+
+@pytest.mark.parametrize("url", ["https://www.facebook.com/share/r/AbC/", "https://fb.watch/AbC/"])
+async def test_fb_short_links_follow_redirect(mock_http, url):
+    final_url = "https://www.facebook.com/reel/123/"
+    mock_http.get(url, status=302, headers={"Location": final_url})
+    mock_http.get(final_url, status=200)
+
+    assert await fb.preprocess_url(url) == final_url
+
+
+async def test_fb_login_redirect_unwraps_next(mock_http):
+    url = "https://www.facebook.com/share/v/AbC/"
+    login = "https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fwatch%2F%3Fv%3D123"
+    mock_http.get(url, status=302, headers={"Location": login})
+    mock_http.get(login, status=200)
+
+    assert await fb.preprocess_url(url) == "https://www.facebook.com/watch/?v=123"
+
+
+@pytest.mark.parametrize("error", [ClientConnectionError("boom"), TimeoutError()])
+async def test_fb_network_error_returns_original(mock_http, error):
+    url = "https://fb.watch/AbC/"
+    mock_http.get(url, exception=error)
+
+    assert await fb.preprocess_url(url) == url
+
+
+async def test_fb_full_url_untouched(mock_http):
+    # no mock registered: must return without any HTTP request
+    url = "https://www.facebook.com/reel/123"
+    assert await fb.preprocess_url(url) == url

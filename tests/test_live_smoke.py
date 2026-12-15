@@ -19,7 +19,7 @@ import pytest
 from aiohttp import ClientSession
 from yarl import URL
 
-from strategies import ig, threads, tiktok
+from strategies import fb, ig, threads, tiktok
 from strategies import x as x_mod
 from strategies.base import get_provider_by_url
 from strategies.types import FileType, ResultType
@@ -37,6 +37,7 @@ X_POST = "https://twitter.com/TheEllenShow/status/440322224407314432"
 THREADS_POST = "https://www.threads.com/@zuck/post/DPCXhCwkqEe"
 TIKTOK_SHORT = "https://vt.tiktok.com/ZSffquwF2/"
 TIKTOK_FULL = "https://www.tiktok.com/@zachking/video/6768504823336815877"  # also in capture.py
+FB_REEL = "https://www.facebook.com/reel/3005126343155904"  # user-supplied 2026-12-15
 
 requires_ig_session = pytest.mark.skipif(
     not path.exists(ig.SESSION_FILE),
@@ -167,6 +168,20 @@ async def test_threads_post():
     assert answer.result_type == ResultType.items_list
     assert answer.text
     assert all(link.filetype == FileType.img for link in answer.links)
+    await assert_links_fetchable(answer)
+
+
+# --- Facebook ---
+
+
+async def test_facebook_reel():
+    assert get_provider_by_url(FB_REEL) == "facebook"
+    async with asyncio.timeout(STRATEGY_TIMEOUT):
+        answer = await fb.YtDlpStrategy().run(await fb.preprocess_url(FB_REEL))
+
+    assert answer is not None
+    assert answer.result_type == ResultType.video_url
+    assert len(answer.links) == 1
     await assert_links_fetchable(answer)
 
 

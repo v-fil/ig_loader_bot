@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Telegram bot (aiogram, Python 3.11+) that downloads media from Instagram /
-TikTok / X / Threads links posted in chats. See README.md for the overview.
+TikTok / X / Threads / Facebook links posted in chats. See README.md for the overview.
 
 ## Commands
 
@@ -39,6 +39,12 @@ restarts it after deploys — do not restart it yourself unless asked.
 
 ## Critical gotchas
 
+- **Facebook (`strategies/fb.py`) uses yt-dlp, anonymously.** Keep the format
+  at `hd/sd`: those are the progressive files with audio; the higher-resolution
+  DASH formats are separate streams and would arrive silent. When Facebook
+  breaks, update first: `uv pip install --python .venv/bin/python -U yt-dlp`
+  (the venv has no pip). fdown.net was rejected because its form is
+  captcha-gated (2026-12-15).
 - **Signed CDN URLs must hit the wire byte-for-byte.** Always fetch with
   `yarl.URL(url, encoded=True)`; yarl's default requoting decodes `%2F`/`%21`/
   `%2C` in query values and breaks IG's URL signatures. `aioresponses`

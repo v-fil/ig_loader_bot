@@ -1,8 +1,8 @@
 # ig_loader_bot
 
 Telegram bot that turns social-media links into the media itself: post a
-message containing an Instagram / TikTok / X (Twitter) / Threads link and the
-bot replies with the video, photo, album or text.
+message containing an Instagram / TikTok / X (Twitter) / Threads / Facebook link
+and the bot replies with the video, photo, album or text.
 
 ## How it works
 
@@ -18,6 +18,7 @@ in order until one produces a result:
 | X / Twitter | fxtwitter API |
 | Threads | embedded-JSON parser (unrolls the OP chain with text + images) |
 | YouTube Shorts | yt-shorts-dl.com (aood.download backend) |
+| Facebook (public videos, reels, `/share/`, `fb.watch`) | yt-dlp |
 
 Delivery (`strategies/utils.py`): videos are uploaded by URL when they fit
 Telegram's 50 MB bot limit, otherwise downloaded and, if needed, transcoded
