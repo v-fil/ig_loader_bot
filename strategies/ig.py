@@ -144,11 +144,26 @@ def _fetch_media_info(session, media_id: int) -> dict | None:
     """GET the api/v1 media-info JSON for a media id, or None on a bad response."""
     resp = session.get(
         f"https://www.instagram.com/api/v1/media/{media_id}/info/",
-        headers={"User-Agent": USER_AGENT, "X-IG-App-ID": IG_APP_ID, "Accept": "*/*"},
+        headers={
+            "User-Agent": USER_AGENT,
+            "X-IG-App-ID": IG_APP_ID,
+            "Accept": "*/*",
+            # Since ~2026-12 IG answers api/v1 calls lacking Sec-Fetch-Site:
+            # same-origin with a 200 HTML app shell instead of JSON, even on
+            # a valid session. Send the full fetch() triple a browser does.
+            "Sec-Fetch-Site": "same-origin",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        },
         timeout=30,
+        allow_redirects=False,
     )
     if resp.status_code != 200:
         logger.error(f"ig media-info: HTTP {resp.status_code} for media {media_id}")
+        return None
+    content_type = resp.headers.get("Content-Type", "")
+    if "json" not in content_type:
+        logger.error(f"ig media-info: non-JSON response ({content_type!r}) for media {media_id}")
         return None
     return resp.json()
 

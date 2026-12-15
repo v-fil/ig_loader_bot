@@ -118,3 +118,40 @@ async def test_load_post_swallows_exceptions(no_session, monkeypatch, caplog):
     with caplog.at_level(logging.ERROR):
         assert await IgMediaInfoStrategy().run(POST_URL) is None
     assert "ig media-info failed (RuntimeError" in caplog.text
+
+
+class _FakeResp:
+    def __init__(self, status, content_type, payload=None):
+        self.status_code = status
+        self.headers = {"Content-Type": content_type}
+        self._payload = payload
+
+    def json(self):
+        if self._payload is None:
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+        return self._payload
+
+
+class _FakeSession:
+    def __init__(self, resp):
+        self.resp = resp
+        self.headers = None
+
+    def get(self, url, headers=None, **kwargs):
+        self.headers = headers
+        return self.resp
+
+
+def test_fetch_media_info_sends_sec_fetch_headers():
+    # Without Sec-Fetch-Site: same-origin IG serves the HTML app shell instead
+    # of JSON (seen 2026-12-11), so the header must go out on every request.
+    session = _FakeSession(_FakeResp(200, "application/json; charset=utf-8", {"items": []}))
+    assert ig._fetch_media_info(session, 123) == {"items": []}
+    assert session.headers["Sec-Fetch-Site"] == "same-origin"
+
+
+def test_fetch_media_info_html_shell_returns_none(caplog):
+    session = _FakeSession(_FakeResp(200, 'text/html; charset="utf-8"'))
+    with caplog.at_level(logging.ERROR):
+        assert ig._fetch_media_info(session, 123) is None
+    assert "non-JSON response" in caplog.text

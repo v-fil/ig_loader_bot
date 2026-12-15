@@ -19,7 +19,9 @@ registry = Registry(
                 # response comes back as {"data": null}). When instaloader ships a
                 # working doc_id, re-enable InstaloaderStrategy and drop this one.
                 # Last because it depends on tmp/ig.session staying valid; an
-                # expired session makes it 401 on every link.
+                # expired session makes it 401 on every link. Also keep it last
+                # to keep traffic on that account low: Instagram has already
+                # warned it may be banned for automated use.
                 ig.IgMediaInfoStrategy(),
             ],
             extract_id=ig.extract_id,

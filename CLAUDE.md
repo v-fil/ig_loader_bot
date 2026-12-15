@@ -84,6 +84,10 @@ restarts it after deploys — do not restart it yourself unless asked.
   `not-logged-in` shell, even when authenticated). All probes need
   `allow_redirects=False` — an expired sessionid puts `/` into an endless
   redirect loop with `/accounts/login/` instead of answering.
+- **IG `api/v1` calls need `Sec-Fetch-Site: same-origin`** (since ~2026-12):
+  without it Instagram answers 200 with the HTML app shell instead of JSON,
+  even on a valid session. `_fetch_media_info` sends the full `Sec-Fetch-*`
+  triple and rejects non-JSON responses.
 - **Scripted username/password login doesn't work** for this account: plain
   instaloader `login` returns without raising but yields cookies that are not
   logged in, and the Playwright `browser` flow times out waiting for
