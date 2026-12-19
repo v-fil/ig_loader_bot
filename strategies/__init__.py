@@ -28,7 +28,11 @@ registry = Registry(
             preprocess_url=ig.preprocess_url,
         ),
         Provider.twitter: RegistryItem(
-            strategies=[x.FxTwitterStrategy()],
+            strategies=[
+                x.FxTwitterStrategy(),
+                # Videos only, and slower (it downloads the file server-side).
+                x.XDownloaderStrategy(),
+            ],
             extract_id=x.extract_id,
         ),
         Provider.tiktok: RegistryItem(

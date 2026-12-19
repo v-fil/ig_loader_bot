@@ -1,15 +1,23 @@
+import asyncio
 import logging
 import re
+import time
+from urllib.parse import quote
 
-from aiohttp import ClientSession
+from aiohttp import ClientSession, ClientTimeout
 
 from strategies.base import AbstractStrategy
 from strategies.types import FileType, ResultType
-from strategies.utils import Answer, Link
+from strategies.utils import USER_AGENT, Answer, Link
 
 logger = logging.getLogger()
 
 TWEET_URL_RE = re.compile(r"https?://(?:x|twitter)\.com/([^/\s]+)/status/(\d+)")
+
+XDL_SITE = "https://x-downloader.com"
+XDL_API = "https://api.x-downloader.com"
+XDL_POLL_INTERVAL = 2  # same as the site's own JS
+XDL_POLL_DEADLINE = 60  # registry gives the whole run, upload included, 120 s
 
 
 class FxTwitterStrategy(AbstractStrategy):
@@ -53,6 +61,59 @@ class FxTwitterStrategy(AbstractStrategy):
         if len(links) == 1 and links[0].filetype == FileType.video:
             return Answer([Link(links[0].url)])
         return Answer(links, result_type=ResultType.items_list)
+
+
+class XDownloaderStrategy(AbstractStrategy):
+    """x-downloader.com, a yt-dlp front end. Videos only.
+
+    POST /request {url, type} creates a job; GET /download/<_id> is polled until
+    `status` is "finished" or "error" (both arrive as HTTP 200). A photo or text
+    tweet ends in "error" with "No video could be found in this tweet".
+    """
+
+    @staticmethod
+    async def _json(session: ClientSession, method: str, path: str, **kwargs) -> dict | None:
+        async with session.request(method, f"{XDL_API}/{path}", **kwargs) as resp:
+            if resp.status != 200:
+                logger.error(f"x-downloader: HTTP {resp.status} for /{path}")
+                return None
+            return await resp.json(content_type=None)
+
+    async def run(self, url: str) -> Answer | None:
+        match = TWEET_URL_RE.search(url)
+        if not match:
+            return None
+
+        headers = {"User-Agent": USER_AGENT, "Origin": XDL_SITE, "Referer": f"{XDL_SITE}/"}
+        async with ClientSession(headers=headers, timeout=ClientTimeout(total=30)) as session:
+            job = await self._json(
+                session, "POST", "request", json={"url": match.group(0), "type": ".mp4"}
+            )
+            deadline = time.monotonic() + XDL_POLL_DEADLINE
+            while job and job.get("status") not in ("finished", "error"):
+                if not job.get("_id"):
+                    logger.error(f"x-downloader: no job id in {job}")
+                    return None
+                if time.monotonic() > deadline:
+                    logger.error("x-downloader: job did not finish in time")
+                    return None
+                await asyncio.sleep(XDL_POLL_INTERVAL)
+                job = await self._json(session, "GET", f"download/{job['_id']}")
+
+        if not job:
+            return None
+        if job["status"] == "error":
+            logger.error(f"x-downloader: {str(job.get('error')).strip()}")
+            return None
+
+        # `formats`, when present, is listed best quality first.
+        best = (job.get("formats") or [job])[0]
+        host, filename = best.get("host"), best.get("filename")
+        if not host or not filename:
+            logger.error(f"x-downloader: no file in {job}")
+            return None
+        # Links are fetched with encoded=True, so escape the name here.
+        return Answer([Link(f"https://{host}/{quote(filename, safe='/%')}")])
 
 
 def extract_id(text: str) -> str:
