@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 import re
 import time
@@ -18,6 +19,11 @@ XDL_SITE = "https://x-downloader.com"
 XDL_API = "https://api.x-downloader.com"
 XDL_POLL_INTERVAL = 2  # same as the site's own JS
 XDL_POLL_DEADLINE = 60  # registry gives the whole run, upload included, 120 s
+
+SSSX_SITE = "https://sssx.io"
+# One success per ~10 s per IP; the retries have to outlast that window.
+SSSX_ATTEMPTS = 5
+SSSX_RETRY_DELAY = 3
 
 
 class FxTwitterStrategy(AbstractStrategy):
@@ -114,6 +120,69 @@ class XDownloaderStrategy(AbstractStrategy):
             return None
         # Links are fetched with encoded=True, so escape the name here.
         return Answer([Link(f"https://{host}/{quote(filename, safe='/%')}")])
+
+
+class SssxStrategy(AbstractStrategy):
+    """sssx.io, a sibling of ssstik. Videos, photos and albums.
+
+    The result page is the body of a 301, so redirects must not be followed.
+    The outcome is in the HX-Trigger header: "ssssuccess", or "ssslimitexceed"
+    with an empty 200 body when rate-limited. The form's tt/ts tokens are not
+    checked by the server.
+    """
+
+    @staticmethod
+    def _parse(body: str, status_id: str) -> Answer | None:
+        # Every media item is a "Download video" / "Download image #2" heading
+        # followed by its links, best quality first.
+        parts = re.split(r"<h2[^>]*>\s*Download\s+(\w+)[^<]*</h2>", body)
+        links: list[Link] = []
+        for idx, (kind, section) in enumerate(zip(parts[1::2], parts[2::2])):
+            # For a tweet it cannot find sssx reports success with the media of
+            # some unrelated tweet, so only accept links with the requested id.
+            link = re.search(rf'href="(https://ssscdn\.io/sssx/{status_id}/[^"]+)"', section)
+            if kind not in ("video", "image") or not link:
+                # Sending the rest would pass for a complete answer.
+                logger.error(f"sssx: no usable link for {kind} #{idx + 1} of {status_id}")
+                return None
+            file_type, ext = (FileType.video, "mp4") if kind == "video" else (FileType.img, "jpg")
+            links.append(Link(html.unescape(link.group(1)), file_type, f"x_{status_id}_{idx}.{ext}"))
+
+        if not links:
+            logger.error(f"sssx: no media in the result for {status_id}")
+            return None
+        if len(links) > 1:
+            return Answer(links, result_type=ResultType.items_list)
+        if links[0].filetype == FileType.img:
+            return Answer(links, result_type=ResultType.image_url)
+        return Answer(links)
+
+    async def run(self, url: str) -> Answer | None:
+        match = TWEET_URL_RE.search(url)
+        if not match:
+            return None
+
+        headers = {
+            "User-Agent": USER_AGENT,
+            "Origin": SSSX_SITE,
+            "Referer": f"{SSSX_SITE}/",
+            "HX-Request": "true",
+        }
+        data = {"id": match.group(0), "locale": "en", "source": "form"}
+        async with ClientSession(headers=headers, timeout=ClientTimeout(total=30)) as session:
+            for attempt in range(1, SSSX_ATTEMPTS + 1):
+                async with session.post(f"{SSSX_SITE}/", data=data, allow_redirects=False) as resp:
+                    trigger = resp.headers.get("HX-Trigger")
+                    if trigger == "ssssuccess":
+                        return self._parse(await resp.text(), match.group(2))
+                    if trigger != "ssslimitexceed":
+                        logger.error(f"sssx: HTTP {resp.status}, HX-Trigger {trigger}")
+                        return None
+                if attempt < SSSX_ATTEMPTS:
+                    logger.info(f"sssx: attempt {attempt} rate-limited, retrying")
+                    await asyncio.sleep(SSSX_RETRY_DELAY)
+        logger.error("sssx: still rate-limited, giving up")
+        return None
 
 
 def extract_id(text: str) -> str:

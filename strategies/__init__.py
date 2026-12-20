@@ -30,6 +30,8 @@ registry = Registry(
         Provider.twitter: RegistryItem(
             strategies=[
                 x.FxTwitterStrategy(),
+                # Rate-limited to one tweet per ~10 s.
+                x.SssxStrategy(),
                 # Videos only, and slower (it downloads the file server-side).
                 x.XDownloaderStrategy(),
             ],

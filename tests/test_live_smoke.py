@@ -34,6 +34,9 @@ IG_PHOTO = "https://www.instagram.com/p/Cf4_rZ8jz5z/"  # NASA Webb's First Deep 
 IG_CAROUSEL = "https://www.instagram.com/p/DXCYrJCDEcy/"  # NASA carousel
 IG_REEL = "https://www.instagram.com/reels/DPsO-jwjMJm/"
 X_POST = "https://twitter.com/TheEllenShow/status/440322224407314432"
+X_VIDEO = "https://x.com/nasa/status/2132163081526493577"  # user-supplied 2026-12-20
+X_PHOTO = "https://x.com/nasa/status/2133232115403628798"  # user-supplied 2026-12-20
+X_ALBUM = "https://x.com/nasa/status/2130037478379663637"  # user-supplied 2026-12-20, 7 photos
 THREADS_POST = "https://www.threads.com/@zuck/post/DPCXhCwkqEe"
 TIKTOK_SHORT = "https://vt.tiktok.com/ZSffquwF2/"
 TIKTOK_FULL = "https://www.tiktok.com/@zachking/video/6768504823336815877"  # also in capture.py
@@ -147,6 +150,21 @@ async def test_x_photo_fxtwitter():
     assert answer is not None
     assert answer.result_type == ResultType.items_list
     assert [link.filetype for link in answer.links] == [FileType.img]
+    await assert_links_fetchable(answer)
+
+
+@pytest.mark.parametrize("url, result_type, count", [
+    (X_VIDEO, ResultType.video_url, 1),
+    (X_PHOTO, ResultType.image_url, 1),
+    (X_ALBUM, ResultType.items_list, 7),
+])
+async def test_x_sssx(url, result_type, count):
+    async with asyncio.timeout(STRATEGY_TIMEOUT):
+        answer = await x_mod.SssxStrategy().run(url)
+
+    assert answer is not None
+    assert answer.result_type == result_type
+    assert len(answer.links) == count
     await assert_links_fetchable(answer)
 
 

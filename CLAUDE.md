@@ -66,6 +66,10 @@ restarts it after deploys — do not restart it yourself unless asked.
   back blank. `SsstikSessionStrategy` retries 3× with a 2 s gap for this;
   don't "simplify" that away. Each attempt needs a fresh session, since the
   result is tied to the session that fetched the `s_tt` token.
+- **sssx.io returns someone else's media for a tweet it cannot find**, and calls
+  it a success. `SssxStrategy` only accepts links containing the requested tweet
+  id; don't relax that. Its result page is the body of a `301` (don't follow
+  it), and `HX-Trigger: ssslimitexceed` on an empty 200 means rate-limited.
 - **snaptik.pro has been dead since ~2026-08-03**: `/action` answers every URL
   with "There was a problem with the URL you submitted", including the
   known-good fixture URL. Not a URL-format or header issue (token, cookies and

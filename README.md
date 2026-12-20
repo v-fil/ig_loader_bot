@@ -15,7 +15,7 @@ in order until one produces a result:
 | --- | --- |
 | Instagram (`/p/`, `/reel(s)/`, `/share/`) | fastdown.to (dukpy), fastdown.to (Playwright), IG api/v1 media-info (authenticated; instaloader disabled) |
 | TikTok (full and `vt.`/`vm.` short links) | ssstik.io, snaptik.pro (currently broken, kept as fallback) |
-| X / Twitter | fxtwitter API, x-downloader.com (videos only) |
+| X / Twitter | fxtwitter API, sssx.io, x-downloader.com (videos only) |
 | Threads | embedded-JSON parser (unrolls the OP chain with text + images) |
 | YouTube Shorts | yt-shorts-dl.com (aood.download backend) |
 | Facebook (public videos, reels, `/share/`, `fb.watch`) | yt-dlp |
