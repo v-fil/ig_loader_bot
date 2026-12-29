@@ -90,7 +90,7 @@ it. Restart `ig_loader.service` after refreshing.
 ```
 
 Live tests hit the real external services and are excluded by default;
-the instaloader ones skip automatically when `tmp/ig.session` is missing.
+the instaloader ones are always skipped, to spare the bot's Instagram account.
 HTTP fixtures are captured from the real services — see
 [`tests/fixtures/README.md`](tests/fixtures/README.md) for re-capture
 instructions when a scraped site changes.

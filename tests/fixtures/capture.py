@@ -29,9 +29,6 @@ DEFAULT_URLS = {
     # NASA Webb's First Deep Field (@jameswebb_nasa), single photo
     "fastdl": "https://www.instagram.com/p/Cf4_rZ8jz5z/",
     # Mark Zuckerberg 3-post OP chain ("Introducing Vibes"), images in post 2.
-    # NOTE: not every post works - e.g. @zuck/post/DTTnkzwkdSx renders with the
-    # OP mid-array instead of leading, and _unroll yields nothing (that page is
-    # kept as threads_post_op_not_leading.html). The check below catches this.
     "threads": "https://www.threads.com/@zuck/post/DPCXhCwkqEe",
     # Ellen's Oscar selfie (photo tweet)
     "fxtwitter": "https://twitter.com/TheEllenShow/status/440322224407314432",
@@ -87,8 +84,8 @@ async def capture_threads(url: str) -> None:
             assert resp.status == 200, f"threads: HTTP {resp.status}"
             html = await resp.text(errors="replace")
     html = sanitize_threads_html(html)
-    code, user = _parse_threads_url(url)
-    posts = _unroll(html, url_code=code, username_hint=user)
+    code, _ = _parse_threads_url(url)
+    posts = _unroll(html, url_code=code)
     assert posts, "threads: _unroll found no OP posts in the page"
     _save("threads_post.html", html)
 

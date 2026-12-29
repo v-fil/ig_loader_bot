@@ -89,8 +89,11 @@ restarts it after deploys — do not restart it yourself unless asked.
 - **The fastdl fixture self-expires:** its JS payload only emits output while
   `+new Date()` is below an embedded timestamp; `tests/test_fastdl.py` shims
   `Date` to the capture date. Details in `tests/fixtures/README.md`.
-- **Threads sometimes serves a JS-only shell** on the first request; the live
-  test retries once.
+- **On a Threads page, `thread_items` are related posts by strangers** (since
+  ~2026-12). The requested post is the `media` object with the URL's code; its
+  author's thread is in `self_thread` / `containing_thread` of the `media`
+  objects with the same id. `_unroll` must return nothing rather than guess.
+  Without the full `BROWSER_HEADERS` the page is a JS-only shell.
 - `tmp/ig.session` is the instaloader session (gitignored, never commit).
   Without it IG runs anonymously and gets rate-limited (429/500). Refresh it
   with `tools/ig_session.py import` (browser cookies); README has the steps.
@@ -117,7 +120,8 @@ restarts it after deploys — do not restart it yourself unless asked.
 
 - Live tests carry the `live` marker and are excluded by default
   (`addopts = -m "not live"` in pyproject.toml). Run them manually before a
-  commit; never enable them in CI (no IG session there, flaky externals).
+  commit; never enable them in CI (flaky externals). They must not use
+  `tmp/ig.session`; the instaloader ones are skipped for that reason.
 - **Never invent social-media URLs** for tests or fixtures — always ask the
   user for real ones. The URLs in `tests/test_live_smoke.py` and
   `tests/fixtures/capture.py` are user-approved. The world_record_egg post

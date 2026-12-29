@@ -71,10 +71,7 @@ def _nested_lookup(key: str, data: Any) -> list:
     return hits
 
 
-def _parse_post(item: Any) -> Optional[dict]:
-    if not isinstance(item, dict):
-        return None
-    post = item.get("post")
+def _parse_post(post: Any) -> Optional[dict]:
     if not isinstance(post, dict):
         return None
 
@@ -108,49 +105,48 @@ def _parse_post(item: Any) -> Optional[dict]:
     }
 
 
-def _unroll(html: str, url_code: str, username_hint: Optional[str]) -> list[dict]:
-    # Collect every thread_items array as a list of parsed posts (order preserved).
-    arrays: list[list[dict]] = []
-    for blob in _iter_json_blocks(html):
-        for thread_items in _nested_lookup("thread_items", blob):
-            if not isinstance(thread_items, list):
-                continue
-            parsed_arr = [p for p in (_parse_post(i) for i in thread_items) if p]
-            if parsed_arr:
-                arrays.append(parsed_arr)
+def _thread_posts(media: dict, key: str) -> list[dict]:
+    """Parsed posts of media.text_post_app_info.<key>, in page order."""
+    thread = (media.get("text_post_app_info") or {}).get(key) or {}
+    edges = (thread.get("posts") or {}).get("edges") or []
+    return [p for p in (_parse_post((e or {}).get("node")) for e in edges) if p]
 
-    if not arrays:
+
+def _unroll(html: str, url_code: str) -> list[dict]:
+    """The requested post plus its author's own thread around it, oldest first.
+
+    The page describes the post in several `media` objects sharing one id: one
+    has the post itself, others its `self_thread` (the author's follow-ups) and
+    `containing_thread` (the posts above it). Everything starts from the post
+    with the URL's code. Never fall back to another post: the page's
+    `thread_items` are related posts by strangers.
+    """
+    medias = [
+        m for blob in _iter_json_blocks(html) for m in _nested_lookup("media", blob) if isinstance(m, dict)
+    ]
+    target = target_id = None
+    for media in medias:
+        if media.get("code") == url_code and (target := _parse_post(media)):
+            target_id = media.get("id")
+            break
+    if not target:
         return []
 
-    # Identify the OP from the post matching the URL code, falling back to the hint.
-    target_user = username_hint
-    if not target_user:
-        for arr in arrays:
-            for p in arr:
-                if p["code"] == url_code:
-                    target_user = p["username"]
-                    break
-            if target_user:
+    before: list[dict] = []
+    after: list[dict] = []
+    for media in medias:
+        if not target_id or media.get("id") != target_id:
+            continue
+        # When the post answers somebody else, the posts above it are not the
+        # author's thread: take only the author's unbroken run right before it.
+        for p in reversed(_thread_posts(media, "containing_thread")):
+            if p["username"] != target["username"]:
                 break
-    if not target_user:
-        target_user = arrays[0][0]["username"]
+            before.append(p)
+        after += [p for p in _thread_posts(media, "self_thread") if p["username"] == target["username"]]
 
-    # The OP chain = leading consecutive OP posts of every thread_items array.
-    # Reply chains start with the commenter, so they're naturally excluded.
-    seen: set = set()
-    op_posts: list[dict] = []
-    for arr in arrays:
-        for p in arr:
-            if p["username"] != target_user:
-                break
-            key = p.get("pk") or (p.get("username"), p.get("code"))
-            if key in seen:
-                continue
-            seen.add(key)
-            op_posts.append(p)
-
-    op_posts.sort(key=lambda p: p.get("taken_at") or 0)
-    return op_posts
+    posts = {p["pk"]: p for p in [target, *before, *after]}
+    return sorted(posts.values(), key=lambda p: p.get("taken_at") or 0)
 
 
 def _format_text(posts: list[dict], source_url: str) -> str:
@@ -170,7 +166,7 @@ def _format_text(posts: list[dict], source_url: str) -> str:
 class ThreadsStrategy(AbstractStrategy):
     async def run(self, url: str) -> Answer | None:
         try:
-            code, user_hint = _parse_threads_url(url)
+            code, _ = _parse_threads_url(url)
         except ValueError:
             return None
 
@@ -181,10 +177,10 @@ class ThreadsStrategy(AbstractStrategy):
                     return None
                 html = await resp.text(errors="replace")
 
-        posts = _unroll(html, url_code=code, username_hint=user_hint)
+        posts = _unroll(html, url_code=code)
         if not posts:
             logger.error(
-                "threads: no thread data found - page may be JS-only shell"
+                f"threads: post {code} not found - JS-only shell, or the page layout changed"
             )
             return None
 

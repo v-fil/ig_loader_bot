@@ -5,15 +5,13 @@ Excluded from default runs by the `live` marker (pyproject addopts:
 
     .venv/bin/python -m pytest -m live -v
 
-Instaloader tests are additionally skipped when tmp/ig.session is missing
-(e.g. in CI), so `-m live` degrades gracefully anywhere — the remaining tests
-still cover fastdl, snaptik, fxtwitter and threads.
+Nothing here may use tmp/ig.session: the account behind it is at risk of a ban.
+The instaloader tests are skipped for that reason.
 
 Ported from /tmp/run_strategy.py (2026-06-12 session); unlike that harness,
 links are fetched once with URL(link, encoded=True) to match production.
 """
 import asyncio
-from os import path
 
 import pytest
 from aiohttp import ClientSession
@@ -42,10 +40,10 @@ TIKTOK_SHORT = "https://vt.tiktok.com/ZSffquwF2/"
 TIKTOK_FULL = "https://www.tiktok.com/@zachking/video/6768504823336815877"  # also in capture.py
 FB_REEL = "https://www.facebook.com/reel/3005126343155904"  # user-supplied 2026-12-15
 
-requires_ig_session = pytest.mark.skipif(
-    not path.exists(ig.SESSION_FILE),
-    reason="needs tmp/ig.session (anonymous instaloader gets rate-limited)",
-)
+# Always skipped: they send requests from the bot's Instagram account, which has
+# had a ban warning and got "feedback_required" from this very test on
+# 2026-12-29, while InstaloaderStrategy is not even registered.
+uses_ig_account = pytest.mark.skip(reason="would use the bot's Instagram account; strategy is disabled")
 
 MEDIA_CONTENT_TYPES = ("image/", "video/", "application/octet-stream")
 
@@ -122,10 +120,10 @@ async def test_ig_fallbacks(strategy, url, result_type, count):
     await assert_links_fetchable(answer)
 
 
-# --- Instagram: instaloader (needs tmp/ig.session) ---
+# --- Instagram: instaloader (off, see uses_ig_account) ---
 
 
-@requires_ig_session
+@uses_ig_account
 async def test_ig_photo_instaloader():
     async with asyncio.timeout(STRATEGY_TIMEOUT):
         answer = await ig.InstaloaderStrategy().run(IG_PHOTO)
@@ -136,7 +134,7 @@ async def test_ig_photo_instaloader():
     await assert_links_fetchable(answer)
 
 
-@requires_ig_session
+@uses_ig_account
 async def test_ig_carousel_instaloader():
     async with asyncio.timeout(STRATEGY_TIMEOUT):
         answer = await ig.InstaloaderStrategy().run(IG_CAROUSEL)
@@ -147,7 +145,7 @@ async def test_ig_carousel_instaloader():
     await assert_links_fetchable(answer)
 
 
-@requires_ig_session
+@uses_ig_account
 async def test_ig_reel_instaloader():
     async with asyncio.timeout(STRATEGY_TIMEOUT):
         answer = await ig.InstaloaderStrategy().run(IG_REEL)

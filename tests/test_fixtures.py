@@ -23,14 +23,14 @@ def test_threads_fixture_unrolls():
     from strategies.threads import _parse_threads_url, _unroll
 
     html = load_fixture("threads_post.html")
-    code, user = _parse_threads_url("https://www.threads.com/@zuck/post/DPCXhCwkqEe")
-    posts = _unroll(html, url_code=code, username_hint=user)
+    code, _ = _parse_threads_url("https://www.threads.com/@zuck/post/DPCXhCwkqEe")
+    posts = _unroll(html, url_code=code)
     assert len(posts) == 3
     assert sum(len(p["image_urls"]) for p in posts) == 5
 
 
 def test_threads_fixtures_are_sanitized():
-    for name in ("threads_post.html", "threads_post_op_not_leading.html"):
+    for name in ("threads_post.html", "threads_post_reply.html"):
         html = load_fixture(name)
         assert re.search(r'"csrf_token":"(?!REDACTED")', html) is None
         assert re.search(r'"device_id":"(?!REDACTED")', html) is None

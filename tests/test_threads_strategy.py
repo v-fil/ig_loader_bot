@@ -17,8 +17,8 @@ def mock_http():
         yield m
 
 
-def synthetic_page(*thread_items: dict) -> str:
-    blob = json.dumps({"data": {"thread_items": list(thread_items)}})
+def synthetic_page(post: dict) -> str:
+    blob = json.dumps({"data": {"media": post}})
     return f'<html><body><script type="application/json" data-sjs>{blob}</script></body></html>'
 
 
@@ -43,8 +43,8 @@ async def test_fixture_unrolls_to_text_and_images(mock_http):
 async def test_text_only_post(mock_http):
     url = "https://www.threads.com/@zuck/post/ABC"
     mock_http.get(url, body=synthetic_page(
-        {"post": {"pk": "1", "code": "ABC", "user": {"username": "zuck"},
-                  "taken_at": 100, "caption": {"text": "hello world"}}},
+        {"pk": "1", "code": "ABC", "user": {"username": "zuck"},
+         "taken_at": 100, "caption": {"text": "hello world"}},
     ))
 
     answer = await ThreadsStrategy().run(url)
@@ -66,14 +66,24 @@ async def test_non_200_returns_none(mock_http):
     assert await ThreadsStrategy().run(POST_URL) is None
 
 
-async def test_op_not_leading_fixture_returns_none(mock_http):
-    # pins current behavior: when the OP never leads a thread_items array
-    # (appears mid-array after a quoting reply), _unroll yields nothing —
-    # flip this test if _unroll learns that shape (see fixtures/README.md)
+async def test_reply_fixture_yields_only_the_reply(mock_http):
     url = "https://www.threads.com/@zuck/post/DTTnkzwkdSx"
-    mock_http.get(url, body=load_fixture("threads_post_op_not_leading.html"))
+    mock_http.get(url, body=load_fixture("threads_post_reply.html"))
 
-    assert await ThreadsStrategy().run(url) is None
+    answer = await ThreadsStrategy().run(url)
+
+    assert [link.filename for link in answer.links] == ["threads_DTTnkzwkdSx_0.jpg"]
+    assert answer.text.startswith("🧵 @zuck on Threads — 1 post\n")
+
+
+async def test_link_without_username_yields_the_same_post(mock_http):
+    url = "https://www.threads.com/t/DPCXhCwkqEe"
+    mock_http.get(url, body=load_fixture("threads_post.html"))
+
+    answer = await ThreadsStrategy().run(url)
+
+    assert len(answer.links) == 5
+    assert answer.text.startswith("🧵 @zuck on Threads — 3 posts")
 
 
 async def test_non_threads_url_returns_none(mock_http):

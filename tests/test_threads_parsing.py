@@ -30,6 +30,7 @@ def make_post(user="op", code="CODE", pk="1", taken_at=100, text="hi",
               images=None, carousel=None):
     post = {
         "pk": pk,
+        "id": f"{pk}_{user}",
         "code": code,
         "taken_at": taken_at,
         "user": {"username": user},
@@ -42,14 +43,24 @@ def make_post(user="op", code="CODE", pk="1", taken_at=100, text="hi",
         ]
     elif images is not None:
         post["image_versions2"] = {"candidates": [{"url": u} for u in images]}
-    return {"post": post}
+    return post
 
 
-def make_html(*thread_item_arrays):
-    blobs = [{"require": [{"data": {"thread_items": list(arr)}}]} for arr in thread_item_arrays]
+def make_html(target, before=(), after=(), related=()):
+    """A post page: every query result is its own script block, like on threads.com."""
+    def ref(key, posts):
+        edges = [{"node": p} for p in posts]
+        return {"media": {"id": target["id"], "text_post_app_info": {key: {"posts": {"edges": edges}}}}}
+
+    blobs = [
+        {"relatedPosts": {"threads": [{"thread_items": [{"post": p}]} for p in related]}},
+        ref("containing_thread", before),
+        ref("self_thread", after),
+        {"media": target},
+    ]
     return "<html><body>" + "".join(
         f'<script type="application/json" data-content-len="1" data-sjs>'
-        f"{json.dumps(b)}</script>"
+        f"{json.dumps({'require': [{'data': b}]})}</script>"
         for b in blobs
     ) + "</body></html>"
 
@@ -79,59 +90,47 @@ def test_parse_post_empty_candidates():
 
 def test_parse_post_pk_falls_back_to_id():
     item = make_post()
-    item["post"]["pk"] = None
-    item["post"]["id"] = "fallback-id"
+    item["pk"] = None
+    item["id"] = "fallback-id"
     assert _parse_post(item)["pk"] == "fallback-id"
 
 
-@pytest.mark.parametrize("item", [None, "string", 42, {}, {"post": "not a dict"}])
+@pytest.mark.parametrize("item", [None, "string", 42])
 def test_parse_post_garbage_returns_none(item):
     assert _parse_post(item) is None
 
 
 # --- _unroll ------------------------------------------------------------------
 
-def test_unroll_orders_by_taken_at_and_dedupes_by_pk():
-    op_b = make_post(code="CB", pk="2", taken_at=200)
-    op_c = make_post(code="CC", pk="3", taken_at=300)
-    op_a = make_post(code="CA", pk="1", taken_at=100)
-    html = make_html([op_b, op_c], [op_a], [op_b])  # op_b appears twice
-    posts = _unroll(html, url_code="CB", username_hint=None)
-    assert [p["code"] for p in posts] == ["CA", "CB", "CC"]
+def codes(html, url_code):
+    return [p["code"] for p in _unroll(html, url_code=url_code)]
 
 
-def test_unroll_excludes_reply_chains():
-    op_main = make_post(user="op", code="X1", pk="1", taken_at=100)
-    reply = make_post(user="rando", code="R1", pk="9", taken_at=200)
-    op_after_reply = make_post(user="op", code="X2", pk="2", taken_at=300)
-    op_second = make_post(user="op", code="X3", pk="3", taken_at=150)
-    # arr 2 starts with a commenter: the whole array is a reply chain, so even
-    # the OP post buried behind the reply must not be collected
-    html = make_html([op_main], [reply, op_after_reply], [op_second])
-    posts = _unroll(html, url_code="X1", username_hint="op")
-    assert [p["code"] for p in posts] == ["X1", "X3"]
+def test_unroll_collects_the_authors_thread_around_the_post():
+    a, b, c, d = (make_post(code=f"C{i}", pk=str(i), taken_at=i * 100) for i in range(1, 5))
+    html = make_html(b, before=[a], after=[d, c, c])
+    assert codes(html, "C2") == ["C1", "C2", "C3", "C4"]
 
 
-def test_unroll_resolves_username_from_url_code_without_hint():
-    commenter = make_post(user="commenter", code="R1", pk="9", taken_at=50)
-    target = make_post(user="alice", code="TARGET", pk="1", taken_at=10)
-    follow_up = make_post(user="alice", code="T2", pk="2", taken_at=20)
-    # the commenter's array comes first, so naive "first post wins" would fail
-    html = make_html([commenter], [target, follow_up])
-    posts = _unroll(html, url_code="TARGET", username_hint=None)
-    assert [p["code"] for p in posts] == ["TARGET", "T2"]
-    assert all(p["username"] == "alice" for p in posts)
+def test_unroll_reply_excludes_the_post_it_answers():
+    root = make_post(user="op", code="ROOT", pk="1", taken_at=100)
+    other = make_post(user="rando", code="R1", pk="2", taken_at=200)
+    reply = make_post(user="op", code="REPLY", pk="3", taken_at=300)
+    assert codes(make_html(reply, before=[root, other]), "REPLY") == ["REPLY"]
 
 
-def test_unroll_falls_back_to_first_post_when_code_not_found():
-    post = make_post(user="bob", code="B1")
-    html = make_html([post])
-    posts = _unroll(html, url_code="UNKNOWN", username_hint=None)
-    assert [p["code"] for p in posts] == ["B1"]
+def test_unroll_never_returns_related_posts():
+    # Regression: they are the page's only thread_items since ~2026-12, and a
+    # URL without a username used to unroll to the first of them.
+    target = make_post(user="alice", code="TARGET")
+    stranger = make_post(user="bob", code="B1", pk="9")
+    html = make_html(target, related=[stranger])
+    assert codes(html, "TARGET") == ["TARGET"]
+    assert codes(html, "UNKNOWN") == []
 
 
 def test_unroll_empty_page():
-    assert _unroll("<html><body>no data</body></html>", "X", None) == []
+    assert _unroll("<html><body>no data</body></html>", "X") == []
 
 
 # --- _format_text ---------------------------------------------------------------
