@@ -1,15 +1,18 @@
 import asyncio
+import html
 import logging
 import re
 import tempfile
 from os import getcwd, getenv, path
 
 import dukpy
-from aiohttp import ClientSession
+from aiohttp import ClientSession, ClientTimeout
 import instaloader
 from playwright.async_api import Error
 from playwright.async_api import TimeoutError as PWTimeoutError
 from playwright.async_api import async_playwright
+from yt_dlp import YoutubeDL
+from yt_dlp.utils import YoutubeDLError
 
 from strategies.base import AbstractStrategy, ResultType, Answer
 from strategies.utils import Link, FileType, USER_AGENT
@@ -423,6 +426,176 @@ class FastDLPlaywrightStrategy(AbstractStrategy):
                 except Error:
                     pass
                 logger.error(str(e))
+
+
+def _answer_from_links(links: list[Link]) -> Answer | None:
+    if not links:
+        return None
+    if len(links) > 1:
+        return Answer(links, result_type=ResultType.items_list)
+    if links[0].filetype == FileType.video:
+        return Answer(links, result_type=ResultType.video_url)
+    return Answer(links, result_type=ResultType.image_url)
+
+
+def _post_url(url: str) -> tuple[str, str]:
+    """(shortcode, canonical post URL) - /p/ serves reels too, tracking params dropped."""
+    shortcode = extract_id(url).removeprefix("IG:").split("?")[0]
+    return shortcode, f"https://www.instagram.com/p/{shortcode}/"
+
+
+# Several strategies have to fit in main.py's 120 s budget for the whole chain.
+SITE_TIMEOUT = ClientTimeout(total=25)
+
+
+class DownloadgramStrategy(AbstractStrategy):
+    """downloadgram.org: one plain POST, no token or captcha."""
+
+    async def run(self, url: str) -> Answer | None:
+        shortcode, post_url = _post_url(url)
+        async with ClientSession(timeout=SITE_TIMEOUT, headers={'User-Agent': USER_AGENT}) as session:
+            async with session.post(
+                'https://api.downloadgram.org/media',
+                data={'url': post_url, 'v': '3', 'lang': 'en'},
+                headers={'Origin': 'https://downloadgram.org', 'Referer': 'https://downloadgram.org/'},
+            ) as resp:
+                body = await resp.text()
+                if resp.status != 200:
+                    logger.error(f'downloadgram: HTTP {resp.status}: {body[:300]}')
+                    return None
+
+        answer = _answer_from_links(self._parse_links(body, shortcode))
+        if not answer:
+            logger.error(f'downloadgram: no download links in result: {body[:300]}')
+        return answer
+
+    @staticmethod
+    def _parse_links(body: str, shortcode: str) -> list[Link]:
+        # The answer is JS assigning the result HTML as a string literal, with
+        # spaces and quotes written as \x20 / \x22. Each item is an <img> or a
+        # <video> preview followed by its DOWNLOAD link.
+        markup = re.sub(r'\\x([0-9a-fA-F]{2})', lambda m: chr(int(m.group(1), 16)), body)
+        links = []
+        for item in re.split(r'(?=<(?:img|video)\s)', markup)[1:]:
+            href = re.search(r'<a\s[^>]*href\s*=\s*"(https://cdn\.downloadgram\.org/[^"]+)"', item)
+            if not href:
+                continue
+            is_video = item.startswith('<video')
+            links.append(Link(
+                html.unescape(href.group(1)),
+                file_type=FileType.video if is_video else FileType.img,
+                filename=f"{shortcode}_{len(links)}.{'mp4' if is_video else 'jpg'}",
+            ))
+        return links
+
+
+class IndownStrategy(AbstractStrategy):
+    """indown.io: a Laravel form, so the POST needs the page's cookies and _token."""
+
+    async def run(self, url: str) -> Answer | None:
+        shortcode, post_url = _post_url(url)
+        async with ClientSession(timeout=SITE_TIMEOUT, headers={'User-Agent': USER_AGENT}) as session:
+            async with session.get('https://indown.io/en') as resp:
+                page = await resp.text()
+            token = re.search(r'name="_token" value="([^"]+)"', page)
+            referer = re.search(r'name="referer" value="([^"]+)"', page)
+            if not token or not referer:
+                logger.error(f'indown: no form token on the page (HTTP {resp.status})')
+                return None
+
+            async with session.post(
+                'https://indown.io/download',
+                data={'referer': referer.group(1), 'locale': 'en', '_token': token.group(1), 'link': post_url},
+                headers={'Origin': 'https://indown.io', 'Referer': referer.group(1)},
+            ) as resp:
+                body = await resp.text()
+                if resp.status != 200:
+                    logger.error(f'indown: HTTP {resp.status}')
+                    return None
+
+        answer = _answer_from_links(self._parse_links(body, shortcode))
+        if not answer:
+            if 'Too many requests' in body:
+                logger.error('indown: rate-limited (20 downloads per hour)')
+            else:
+                logger.error('indown: no download links in result')
+        return answer
+
+    @staticmethod
+    def _parse_links(body: str, shortcode: str) -> list[Link]:
+        # Every item is an image-link <div> or a <video>, then two buttons:
+        # "Server 1" is Instagram's own CDN URL, "Server 2" the same file through
+        # indown's proxy. Take the first button of each item.
+        _, _, result = body.partition('id="result"')
+        links = []
+        for item in re.split(r'(?=<video\s|<div class="image-link")', result)[1:]:
+            href = re.search(r'<a\s+href="(https://[^"]+)"[^>]*>\s*<button', item)
+            if not href:
+                continue
+            is_video = item.startswith('<video')
+            links.append(Link(
+                html.unescape(href.group(1)),
+                file_type=FileType.video if is_video else FileType.img,
+                filename=f"{shortcode}_{len(links)}.{'mp4' if is_video else 'jpg'}",
+            ))
+        return links
+
+
+class IgYtDlpStrategy(AbstractStrategy):
+    """Instagram's logged-out web API via yt-dlp.
+
+    Deliberately anonymous: never give it tmp/ig.session, the point is to spare
+    that account. It does use this host's IP, which Instagram rate-limits.
+    """
+
+    YDL_OPTS = {
+        'quiet': True,
+        'no_warnings': True,
+        'noprogress': True,
+        'cachedir': False,
+        'socket_timeout': 20,
+        # Photos have no formats; without this they raise instead of returning
+        # their image URLs.
+        'ignore_no_formats_error': True,
+        'logger': logger,
+    }
+
+    @classmethod
+    def _load(cls, url: str) -> Answer | None:
+        shortcode, post_url = _post_url(url)
+        try:
+            with YoutubeDL(cls.YDL_OPTS) as ydl:
+                # process=False keeps Instagram's own order. Processing sorts
+                # images by URL when they come without dimensions, which would
+                # make "the largest" a random pick.
+                info = ydl.extract_info(post_url, download=False, process=False)
+        except YoutubeDLError as e:
+            logger.error(f"yt-dlp failed for {post_url}: {e}")
+            return None
+        if not info:
+            return None
+
+        entries = list(info['entries']) if 'entries' in info else [info]
+        links = []
+        for i, entry in enumerate(entries):
+            formats = entry.get('formats') or []
+            if formats:
+                # Progressive files carry sound; "dash-*" ones are video-only
+                # or audio-only and would arrive silent.
+                media = next((f for f in formats if not str(f.get('format_id')).startswith('dash')), None)
+                file_type, ext = FileType.video, 'mp4'
+            else:
+                media = (entry.get('thumbnails') or [None])[-1]  # largest is last
+                file_type, ext = FileType.img, 'jpg'
+            if not media:
+                # Let the next strategy try rather than send an incomplete album.
+                logger.error(f"yt-dlp: item {i} of {shortcode} has no usable media")
+                return None
+            links.append(Link(media['url'], file_type=file_type, filename=f"{shortcode}_{i}.{ext}"))
+        return _answer_from_links(links)
+
+    async def run(self, url: str) -> Answer | None:
+        return await asyncio.to_thread(self._load, url)
 
 
 def extract_id(text: str) -> str:

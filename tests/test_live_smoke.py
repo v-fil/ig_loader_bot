@@ -103,6 +103,25 @@ async def test_ig_reel_fastdl():
     await assert_links_fetchable(answer)
 
 
+# --- Instagram: fallbacks that need no account ---
+
+
+@pytest.mark.parametrize("strategy", [ig.DownloadgramStrategy, ig.IndownStrategy, ig.IgYtDlpStrategy])
+@pytest.mark.parametrize("url, result_type, count", [
+    (IG_PHOTO, ResultType.image_url, 1),
+    (IG_CAROUSEL, ResultType.items_list, 4),
+    (IG_REEL, ResultType.video_url, 1),
+])
+async def test_ig_fallbacks(strategy, url, result_type, count):
+    async with asyncio.timeout(STRATEGY_TIMEOUT):
+        answer = await strategy().run(url)
+
+    assert answer is not None
+    assert answer.result_type == result_type
+    assert len(answer.links) == count
+    await assert_links_fetchable(answer)
+
+
 # --- Instagram: instaloader (needs tmp/ig.session) ---
 
 

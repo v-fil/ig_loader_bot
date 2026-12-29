@@ -12,6 +12,14 @@ registry = Registry(
             strategies=[
                 # ig.InstaloaderStrategy(),  # not working right now (broken doc_id) - see note below
                 ig.FastDLSessionStrategy(),
+                # Independent backends, so they survive a fastdown.to outage.
+                ig.DownloadgramStrategy(),
+                # 20 downloads per hour per IP, so not first; reaches the most posts.
+                ig.IndownStrategy(),
+                # Anonymous, but from this host's IP: behind the third-party
+                # sites so that a fastdown.to outage doesn't get us rate-limited.
+                ig.IgYtDlpStrategy(),
+                # Same backend as FastDLSessionStrategy and starts a browser.
                 ig.FastDLPlaywrightStrategy(),
                 # Temporary stand-in: IG's api/v1 media-info endpoint. We use it
                 # because InstaloaderStrategy is disabled above - instaloader's

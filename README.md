@@ -13,7 +13,7 @@ in order until one produces a result:
 
 | Provider | Strategies (in order) |
 | --- | --- |
-| Instagram (`/p/`, `/reel(s)/`, `/share/`) | fastdown.to (dukpy), fastdown.to (Playwright), IG api/v1 media-info (authenticated; instaloader disabled) |
+| Instagram (`/p/`, `/reel(s)/`, `/share/`) | fastdown.to (dukpy), downloadgram.org, indown.io, yt-dlp (anonymous), fastdown.to (Playwright), IG api/v1 media-info (authenticated; instaloader disabled) |
 | TikTok (full and `vt.`/`vm.` short links) | ssstik.io, snaptik.pro (currently broken, kept as fallback) |
 | X / Twitter | fxtwitter API, sssx.io, x-downloader.com (videos only) |
 | Threads | embedded-JSON parser (unrolls the OP chain with text + images) |

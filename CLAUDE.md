@@ -75,6 +75,13 @@ restarts it after deploys — do not restart it yourself unless asked.
   known-good fixture URL. Not a URL-format or header issue (token, cookies and
   client JS all still line up). It stays in the registry as a fallback behind
   ssstik; its live test is `xfail`.
+- **`IgMediaInfoStrategy` stays last, and only it may use `tmp/ig.session`**:
+  the account has had a ban warning. Everything before it is anonymous.
+  `indown.io` matters most there: it also returns region- and age-restricted
+  posts that fastdown.to and logged-out Instagram refuse, but allows only 20
+  downloads per hour per IP (a 200 page saying "Too many requests"; live tests
+  count too). `downloadgram.org` answers bursts with 429. `IgYtDlpStrategy` needs `process=False`, because
+  yt-dlp otherwise sorts dimensionless images by URL and "largest" is random.
 - **IG `/reels/` vs `/reel/`:** both forms must route and extract
   (`FilterUrlRegex.instagram`, `ig.extract_id`).
 - **The fastdl fixture self-expires:** its JS payload only emits output while
