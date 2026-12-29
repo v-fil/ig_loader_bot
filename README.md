@@ -25,6 +25,12 @@ Telegram's 50 MB bot limit, otherwise downloaded and, if needed, transcoded
 with ffmpeg; albums are sent as media groups in chunks of 10; long texts are
 split under Telegram's message limits.
 
+### Commands
+
+- `/single <link> <number>` — send only one item of a carousel, counting from 1:
+  `/single https://www.instagram.com/p/<id>/ 3`. Works for every provider.
+- `/ping` — replies `pong`.
+
 ## Requirements
 
 - Python 3.11+

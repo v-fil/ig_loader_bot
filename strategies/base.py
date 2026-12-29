@@ -9,7 +9,7 @@ from strategies.utils import (
     answer_with_url, answer_with_photo, upload_video, Answer, answer_with_album, answer_with_text, UploadError
 )
 
-from .types import FilterUrlRegex, ResultType, Provider
+from .types import FileType, FilterUrlRegex, ResultType, Provider
 
 logger = logging.getLogger()
 
@@ -18,6 +18,17 @@ def get_provider_by_url(url: str) -> str:
     for provider, member in FilterUrlRegex.__members__.items():
         if re.match(member.value, url):
             return provider
+
+
+def pick_item(answer: Answer, number: int) -> Answer | None:
+    """Narrow an answer to its `number`-th item (from 1), or None if there is no such item."""
+    if number > len(answer.links):
+        return None
+    if answer.result_type != ResultType.items_list:
+        return answer
+    link = answer.links[number - 1]
+    result_type = ResultType.video_url if link.filetype == FileType.video else ResultType.image_url
+    return Answer([link], result_type=result_type)
 
 
 class AbstractStrategy(ABC):
@@ -48,7 +59,9 @@ class Registry:
     def __init__(self, items: dict[Provider, RegistryItem]):
         self.items = items
 
-    async def run(self, provider: Provider, message: types.Message, url: str) -> None:
+    async def run(
+        self, provider: Provider, message: types.Message, url: str, item_number: int | None = None
+    ) -> None:
         registry_item = self.items[provider]
 
         try:
@@ -74,6 +87,18 @@ class Registry:
                 result = None
             if result:
                 logger.info(f"[{_id}] got result url: {result.links}")
+                if item_number is not None:
+                    count = len(result.links)
+                    result = pick_item(result, item_number)
+                    if not result:
+                        # Don't try the other strategies: they would find the
+                        # same post, at the cost of their rate limits.
+                        logger.info(f"[{_id}] no item {item_number}, the post has {count}")
+                        await message.answer(
+                            f"There is no item {item_number}: media items in this post: {count}.",
+                            reply_to_message_id=message.message_id,
+                        )
+                        return
                 if result.result_type == ResultType.video_url:
                     try:
                         logger.info(f"[{_id}] trying to upload result")

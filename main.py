@@ -7,7 +7,7 @@ from os.path import join
 
 from aiogram import Bot, Dispatcher
 from aiogram.types import Message
-from aiogram.filters.command import Command
+from aiogram.filters.command import Command, CommandObject
 import newrelic.agent
 import sentry_sdk
 
@@ -25,11 +25,40 @@ SENTRY_DSN = getenv("SENTRY_DSN")
 dp = Dispatcher()
 
 
+SINGLE_USAGE = (
+    'Usage: /single <link> <number>\n'
+    'Sends only that item of a carousel, counting from 1.'
+)
+
+
+def parse_single_args(args: str | None) -> tuple[str, int] | None:
+    """(url, item number) from the /single arguments, or None if they are malformed."""
+    match args.split() if args else []:
+        case [url, number] if get_provider_by_url(url) and number.isdecimal() and int(number) > 0:
+            return url, int(number)
+    return None
+
+
+# Must stay above `handler`: aiogram runs the first match, and a /single message
+# contains a URL, so UrlFilter would take it and send the whole carousel.
+@dp.message(Command('single'))
+@newrelic.agent.background_task()
+async def single(message: Message, command: CommandObject) -> None:
+    parsed = parse_single_args(command.args)
+    if not parsed:
+        await message.answer(SINGLE_USAGE, reply_to_message_id=message.message_id)
+        return
+    url, number = parsed
+    await load_urls(message, [url], item_number=number)
+
+
 @dp.message(UrlFilter())
 @newrelic.agent.background_task()
 async def handler(message: Message) -> None:
-    urls = find_urls(message.text)
+    await load_urls(message, find_urls(message.text))
 
+
+async def load_urls(message: Message, urls: list[str], item_number: int | None = None) -> None:
     if message.reply_to_message:
         message = message.reply_to_message
 
@@ -41,6 +70,7 @@ async def handler(message: Message) -> None:
                     provider=getattr(Provider, provider_name),
                     message=message,
                     url=url,
+                    item_number=item_number,
                 )
             )
     if not coroutines:

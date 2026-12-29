@@ -20,7 +20,9 @@ restarts it after deploys — do not restart it yourself unless asked.
 ## Architecture
 
 - `main.py` — Dispatcher; every URL-bearing message fans out to
-  `registry.run(provider, message, url)` under a 120 s timeout.
+  `registry.run(provider, message, url)` under a 120 s timeout. `/single <url>
+  <n>` does the same with `item_number=n`; its handler must stay registered
+  above the URL one, which would match the message too.
 - `strategies/__init__.py` — the registry: per-provider strategy list,
   `extract_id`, optional `preprocess_url` (awaited before strategies run).
 - `strategies/base.py` — `Registry.run` tries strategies in order until one
