@@ -91,6 +91,49 @@ async def test_carousel_payload_mixed_items(mock_http):
     ]
 
 
+def video_item(name: str) -> str:
+    """Carousel video as fastdown renders it: no <option>, thumbnail link first."""
+    return (
+        '<li><div class="download-items"><i class="icon icon-dlvideo"></i>'
+        f'<a rel="nofollow" title="Download Thumbnail" href="https://dl.snapcdn.app/get?token={name}-thumb">x</a>'
+        f'<a rel="nofollow" title="Download Video" href="https://dl.snapcdn.app/get?token={name}">x</a>'
+        '</div></li>'
+    )
+
+
+async def test_video_carousel_returns_every_video(mock_http):
+    # Only the first video used to be returned (seen 2026-12-29).
+    mock_http.get(LANDING, status=200)
+    mock_http.post(AJAX, payload=js_payload(
+        '<ul class="download-box">' + ''.join(video_item(f"vid{i}") for i in range(5)) + '</ul>'
+    ))
+
+    answer = await FastDLSessionStrategy().run(POST_URL)
+
+    assert answer.result_type == ResultType.items_list
+    assert [(link.url, link.filetype) for link in answer.links] == [
+        (f"https://dl.snapcdn.app/get?token=vid{i}", FileType.video) for i in range(5)
+    ]
+
+
+async def test_carousel_mixing_option_images_and_link_videos(mock_http):
+    mock_http.get(LANDING, status=200)
+    mock_http.post(AJAX, payload=js_payload(
+        '<ul class="download-box">' + video_item("vid1")
+        + '<li><i class="icon icon-dlimage"></i>'
+        '<select><option value="https://dl.snapcdn.app/get?token=img1">1080</option></select></li>'
+        + video_item("vid2") + '</ul>'
+    ))
+
+    answer = await FastDLSessionStrategy().run(POST_URL)
+
+    assert [(link.url, link.filetype) for link in answer.links] == [
+        ("https://dl.snapcdn.app/get?token=vid1", FileType.video),
+        ("https://dl.snapcdn.app/get?token=img1", FileType.img),
+        ("https://dl.snapcdn.app/get?token=vid2", FileType.video),
+    ]
+
+
 async def test_landing_non_200_returns_none(mock_http):
     mock_http.get(LANDING, status=503)
 

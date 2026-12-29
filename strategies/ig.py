@@ -345,21 +345,22 @@ class FastDLSessionStrategy(AbstractStrategy):
 
     @staticmethod
     def _parse_links(result: str) -> list[Link]:
-        # Images/carousels: URLs in <option value="URL"> inside <li> items
-        # Videos: URL in <a href="URL" title="Download Video"> (not inside <li>)
+        # Carousel items are <li>s; a single video may come without any <li>.
+        # Images carry their URL in <option value="URL"> (largest first), videos
+        # in <a title="Download Video" href="URL"> next to a "Download Thumbnail"
+        # link. Resolve every item separately: a carousel can mix both forms.
         links = []
         for item in re.split(r'<li>', result):
             dl_url = re.search(r'<option value="(https://dl\.snapcdn\.app/[^"]*)"', item)
             if dl_url:
                 ft = FileType.video if 'icon-dlvideo' in item else FileType.img
                 links.append(Link(dl_url.group(1), file_type=ft))
-
-        if not links:
-            dl_url = re.search(r'href="(https://dl\.snapcdn\.app/[^"]*)"[^>]*title="Download Video"', result)
-            if not dl_url:
-                dl_url = re.search(r'title="Download Video"[^>]*href="(https://dl\.snapcdn\.app/[^"]*)"', result)
-            if dl_url:
-                links.append(Link(dl_url.group(1), file_type=FileType.video))
+                continue
+            for tag in re.findall(r'<a\s[^>]*>', item):
+                dl_url = re.search(r'href="(https://dl\.snapcdn\.app/[^"]*)"', tag)
+                if dl_url and 'title="Download Video"' in tag:
+                    links.append(Link(dl_url.group(1), file_type=FileType.video))
+                    break
         return links
 
 
