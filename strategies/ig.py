@@ -365,6 +365,9 @@ class FastDLSessionStrategy(AbstractStrategy):
 
 
 class FastDLPlaywrightStrategy(AbstractStrategy):
+    MODAL = "#closeModalBtn"
+    RESULT = "#search-result > ul > li > div > div:nth-child(3) > a"
+
     async def run(self, url: str) -> Answer | None:
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=not DEBUG)
@@ -376,25 +379,21 @@ class FastDLPlaywrightStrategy(AbstractStrategy):
                 await asyncio.sleep(0.5)
                 await page.get_by_role("button").click()
                 try:
-                    await page.wait_for_selector("#closeModalBtn")
-                    await (await page.query_selector("#closeModalBtn")).click()
-                except (PWTimeoutError, Error):
-                    try:
-                        await page.screenshot(path=path.join(tempfile.gettempdir(), "close_modal_not_found.png"))
-                    except Error:
-                        pass
-                    logger.info(
-                        f'{self.__class__.__name__} failed to find "closeModalBtn"'
-                    )
+                    # An ad modal sometimes covers the page and has to be closed
+                    # first, but usually the results just appear: wait for
+                    # whichever comes first. ":visible" keeps a hidden element
+                    # of one kind from blocking the wait for the other.
+                    await page.wait_for_selector(f"{self.MODAL}:visible, {self.RESULT}:visible")
+                    modal = await page.query_selector(f"{self.MODAL}:visible")
+                    if modal:
+                        try:
+                            await modal.click(timeout=5000)
+                        except Error as e:
+                            logger.info(f"{self.__class__.__name__} could not close the modal: {e}")
 
-                try:
-                    await page.wait_for_selector(
-                        "#search-result > ul > li > div > div:nth-child(3) > a"
-                    )
+                    await page.wait_for_selector(self.RESULT)
                     # one <li> per carousel item, each with its own download button
-                    result_buttons = await page.query_selector_all(
-                        "#search-result > ul > li > div > div:nth-child(3) > a"
-                    )
+                    result_buttons = await page.query_selector_all(self.RESULT)
                     links = []
                     for button in result_buttons:
                         _url = await button.get_attribute("href")
